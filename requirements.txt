@@ -9,3 +9,4 @@ pykcs11==1.5.20
 pypdf==6.21.3
 requests==2.34.2
 urllib3==2.8.0
+Flask>=3.1.3

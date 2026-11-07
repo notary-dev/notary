@@ -2,7 +2,7 @@
 
 import sys
 from pathlib import Path
-from typing import List, Optional
+from typing import Callable, List, Optional
 
 import PyKCS11
 from pypdf.errors import PyPdfError
@@ -42,6 +42,7 @@ def run_sign(
     ltv: bool = False,
     chain: Optional[List[str]] = None,
     base_proof: Optional[str] = None,
+    pin_provider: Optional[Callable[[], str]] = None,
 ) -> int:
     """Firma ``file``. Devuelve 0 si se ha escrito la prueba y distinto de 0 si no."""
     if no_timestamp and tsa_urls:
@@ -86,7 +87,10 @@ def run_sign(
         if key and cert:
             signer = SoftwareSigner(key, cert)
         else:
-            signer = PKCS11Signer(module_path=module)
+            kwargs = {}
+            if pin_provider is not None:
+                kwargs["pin_provider"] = pin_provider
+            signer = PKCS11Signer(module_path=module, **kwargs)
     except (OSError, ValueError, TypeError, RuntimeError, PyKCS11.PyKCS11Error) as error:
         print(f"[!] No se puede preparar la firma: {error}", file=sys.stderr)
         return 1

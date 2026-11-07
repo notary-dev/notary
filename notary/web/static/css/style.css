@@ -1,0 +1,1193 @@
+/* ==========================================================================
+   Notary — Estilos modernos, accesibles y adaptables a tema claro / oscuro
+   ========================================================================== */
+
+:root {
+  /* Declaración explícita de temas */
+  color-scheme: light dark;
+
+  /* Paleta base en tema claro */
+  --bg-light: #f8fafc;
+  --bg-surface-light: #ffffff;
+  --bg-card-light: #ffffff;
+  --border-light: #e2e8f0;
+  --border-hover-light: #cbd5e1;
+  --text-main-light: #0f172a;
+  --text-muted-light: #64748b;
+  --accent-light: #3b82f6;
+  --accent-hover-light: #2563eb;
+  --success-light: #16a34a;
+  --success-bg-light: #f0fdf4;
+  --danger-light: #dc2626;
+  --danger-bg-light: #fef2f2;
+  --warning-light: #d97706;
+  --warning-bg-light: #fffbeb;
+  --code-bg-light: #f1f5f9;
+
+  /* Paleta base en tema oscuro */
+  --bg-dark: #090d16;
+  --bg-surface-dark: #111827;
+  --bg-card-dark: #161f30;
+  --border-dark: #1f293d;
+  --border-hover-dark: #334155;
+  --text-main-dark: #f1f5f9;
+  --text-muted-dark: #94a3b8;
+  --accent-dark: #60a5fa;
+  --accent-hover-dark: #3b82f6;
+  --success-dark: #22c55e;
+  --success-bg-dark: #052e16;
+  --danger-dark: #ef4444;
+  --danger-bg-dark: #450a0a;
+  --warning-dark: #f59e0b;
+  --warning-bg-dark: #451a03;
+  --code-bg-dark: #0b1120;
+
+  /* Variables dinámicas con light-dark() */
+  --bg: light-dark(var(--bg-light), var(--bg-dark));
+  --bg-surface: light-dark(var(--bg-surface-light), var(--bg-surface-dark));
+  --bg-card: light-dark(var(--bg-card-light), var(--bg-card-dark));
+  --border: light-dark(var(--border-light), var(--border-dark));
+  --border-hover: light-dark(var(--border-hover-light), var(--border-hover-dark));
+  --text-main: light-dark(var(--text-main-light), var(--text-main-dark));
+  --text-muted: light-dark(var(--text-muted-light), var(--text-muted-dark));
+  --accent: light-dark(var(--accent-light), var(--accent-dark));
+  --accent-hover: light-dark(var(--accent-hover-light), var(--accent-hover-dark));
+  --success: light-dark(var(--success-light), var(--success-dark));
+  --success-bg: light-dark(var(--success-bg-light), var(--success-bg-dark));
+  --danger: light-dark(var(--danger-light), var(--danger-dark));
+  --danger-bg: light-dark(var(--danger-bg-light), var(--danger-bg-dark));
+  --warning: light-dark(var(--warning-light), var(--warning-dark));
+  --warning-bg: light-dark(var(--warning-bg-light), var(--warning-bg-dark));
+  --code-bg: light-dark(var(--code-bg-light), var(--code-bg-dark));
+
+  /* Dimensiones y radios */
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 16px;
+  --shadow-sm: 0 1px 2px 0 rgba(0, 0, 0, 0.05);
+  --shadow-md: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -2px rgba(0, 0, 0, 0.1);
+  --shadow-lg: 0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -4px rgba(0, 0, 0, 0.1);
+
+  /* Color de acento de controles nativos */
+  accent-color: var(--accent);
+}
+
+/* Forzado de temas manuales */
+[data-theme-override="light"] {
+  color-scheme: light;
+  --bg: var(--bg-light);
+  --bg-surface: var(--bg-surface-light);
+  --bg-card: var(--bg-card-light);
+  --border: var(--border-light);
+  --border-hover: var(--border-hover-light);
+  --text-main: var(--text-main-light);
+  --text-muted: var(--text-muted-light);
+  --accent: var(--accent-light);
+  --accent-hover: var(--accent-hover-light);
+  --success: var(--success-light);
+  --success-bg: var(--success-bg-light);
+  --danger: var(--danger-light);
+  --danger-bg: var(--danger-bg-light);
+  --warning: var(--warning-light);
+  --warning-bg: var(--warning-bg-light);
+  --code-bg: var(--code-bg-light);
+}
+
+[data-theme-override="dark"] {
+  color-scheme: dark;
+  --bg: var(--bg-dark);
+  --bg-surface: var(--bg-surface-dark);
+  --bg-card: var(--bg-card-dark);
+  --border: var(--border-dark);
+  --border-hover: var(--border-hover-dark);
+  --text-main: var(--text-main-dark);
+  --text-muted: var(--text-muted-dark);
+  --accent: var(--accent-dark);
+  --accent-hover: var(--accent-hover-dark);
+  --success: var(--success-dark);
+  --success-bg: var(--success-bg-dark);
+  --danger: var(--danger-dark);
+  --danger-bg: var(--danger-bg-dark);
+  --warning: var(--warning-dark);
+  --warning-bg: var(--warning-bg-dark);
+  --code-bg: var(--code-bg-dark);
+}
+
+/* Reset y estilos generales */
+*, *::before, *::after {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  background-color: var(--bg);
+  color: var(--text-main);
+  line-height: 1.5;
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Enfoque accesible */
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.container {
+  width: 100%;
+  max-width: 1200px;
+  margin-left: auto;
+  margin-right: auto;
+  padding-left: 1.25rem;
+  padding-right: 1.25rem;
+}
+
+/* ==========================================================================
+   Cabecera y Navegación
+   ========================================================================== */
+.app-header {
+  background-color: var(--bg-surface);
+  border-bottom: 1px solid var(--border);
+  padding: 0.85rem 0;
+}
+
+.header-inner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 0.85rem;
+}
+
+.brand-logo {
+  border-radius: var(--radius-sm);
+  object-fit: contain;
+}
+
+.brand-title {
+  font-size: 1.35rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.brand-subtitle {
+  font-size: 0.825rem;
+  color: var(--text-muted);
+}
+
+.header-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.theme-switch {
+  display: flex;
+  background-color: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 9999px;
+  padding: 2px;
+}
+
+.theme-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  background: transparent;
+  border: none;
+  color: var(--text-muted);
+  padding: 4px 10px;
+  border-radius: 9999px;
+  font-size: 0.75rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.theme-btn:hover {
+  color: var(--text-main);
+}
+
+.theme-btn.active {
+  background-color: var(--bg-card);
+  color: var(--text-main);
+  box-shadow: var(--shadow-sm);
+}
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  border-radius: 9999px;
+}
+
+.badge-outline {
+  border: 1px solid var(--border);
+  color: var(--text-muted);
+}
+
+/* Barra de pestañas */
+.app-nav {
+  background-color: var(--bg-surface);
+  border-bottom: 1px solid var(--border);
+  position: sticky;
+  top: 0;
+  z-index: 20;
+}
+
+.nav-tabs {
+  display: flex;
+  gap: 0.5rem;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.nav-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.nav-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  background: transparent;
+  border: none;
+  color: var(--text-muted);
+  font-size: 0.9rem;
+  font-weight: 500;
+  padding: 0.85rem 1rem;
+  cursor: pointer;
+  border-bottom: 2px solid transparent;
+  transition: all 0.15s ease;
+  white-space: nowrap;
+}
+
+.nav-tab:hover {
+  color: var(--text-main);
+}
+
+.nav-tab.active {
+  color: var(--accent);
+  border-bottom-color: var(--accent);
+}
+
+/* ==========================================================================
+   Contenido Principal y Estructura
+   ========================================================================== */
+.app-main {
+  flex: 1;
+  padding-top: 1.75rem;
+  padding-bottom: 2.5rem;
+}
+
+.tab-panel {
+  display: none;
+}
+
+.tab-panel.active {
+  display: block;
+}
+
+.panel-header {
+  margin-bottom: 1.5rem;
+}
+
+.panel-header h2 {
+  font-size: 1.5rem;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  margin-bottom: 0.35rem;
+}
+
+.panel-header-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+}
+
+.text-muted {
+  color: var(--text-muted);
+  font-size: 0.9rem;
+}
+
+.two-columns {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 1.5rem;
+}
+
+@media (min-width: 900px) {
+  .two-columns {
+    grid-template-columns: 1.1fr 1fr;
+    align-items: start;
+  }
+}
+
+/* Tarjetas */
+.card {
+  background-color: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 1.5rem;
+  box-shadow: var(--shadow-sm);
+}
+
+.form-card {
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+}
+
+fieldset {
+  border: none;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+}
+
+.section-title {
+  font-size: 1rem;
+  font-weight: 600;
+  color: var(--text-main);
+  padding-bottom: 0.35rem;
+  border-bottom: 1px solid var(--border);
+  width: 100%;
+  margin-bottom: 0.75rem;
+}
+
+/* Grupos de campos */
+.field-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+label {
+  font-size: 0.875rem;
+  font-weight: 500;
+  color: var(--text-main);
+}
+
+.required {
+  color: var(--danger);
+}
+
+.hint {
+  font-size: 0.785rem;
+  color: var(--text-muted);
+}
+
+.form-input {
+  width: 100%;
+  padding: 0.55rem 0.85rem;
+  font-size: 0.875rem;
+  font-family: inherit;
+  color: var(--text-main);
+  background-color: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  transition: border-color 0.15s ease;
+}
+
+.form-input:focus {
+  border-color: var(--accent);
+}
+
+/* ==========================================================================
+   Dropzone (Zona de soltar archivos)
+   ========================================================================== */
+.dropzone {
+  position: relative;
+  border: 2px dashed var(--border);
+  border-radius: var(--radius-md);
+  padding: 1.5rem 1rem;
+  text-align: center;
+  background-color: var(--bg);
+  cursor: pointer;
+  transition: all 0.2s ease;
+  user-select: none;
+}
+
+.dropzone:hover,
+.dropzone.dragover {
+  border-color: var(--accent);
+  background-color: var(--bg-surface);
+}
+
+.dropzone-input {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.dz-icon {
+  color: var(--text-muted);
+  margin-bottom: 0.5rem;
+  transition: color 0.15s ease;
+}
+
+.dropzone:hover .dz-icon {
+  color: var(--accent);
+}
+
+.dz-text {
+  font-size: 0.875rem;
+  color: var(--text-main);
+  margin-bottom: 0.25rem;
+}
+
+.dz-sub {
+  font-size: 0.75rem;
+  color: var(--text-muted);
+}
+
+.dz-preview {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.5rem 0.85rem;
+  background-color: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  text-align: left;
+}
+
+.file-info {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.file-name {
+  font-size: 0.875rem;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.file-size {
+  font-size: 0.75rem;
+}
+
+.btn-icon {
+  background: transparent;
+  border: none;
+  font-size: 1.25rem;
+  line-height: 1;
+  color: var(--text-muted);
+  cursor: pointer;
+  padding: 4px;
+}
+
+.btn-icon:hover {
+  color: var(--danger);
+}
+
+/* ==========================================================================
+   Format Chips & Signer Tabs
+   ========================================================================== */
+.format-chips {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 0.75rem;
+}
+
+@media (min-width: 600px) {
+  .format-chips {
+    grid-template-columns: repeat(3, 1fr);
+  }
+}
+
+.chip-option {
+  position: relative;
+  display: block;
+  cursor: pointer;
+}
+
+.chip-option input[type="radio"] {
+  position: absolute;
+  opacity: 0;
+}
+
+.chip-content {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 0.85rem;
+  background-color: var(--bg);
+  transition: all 0.15s ease;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+.chip-title {
+  font-size: 0.875rem;
+  font-weight: 600;
+  margin-bottom: 0.25rem;
+}
+
+.chip-desc {
+  font-size: 0.75rem;
+  color: var(--text-muted);
+  line-height: 1.35;
+}
+
+.chip-option input[type="radio"]:checked + .chip-content {
+  border-color: var(--accent);
+  background-color: var(--bg-card);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
+/* Pestañas de método de firma */
+.signer-tabs {
+  display: flex;
+  gap: 0.5rem;
+  background-color: var(--bg);
+  padding: 3px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+}
+
+.signer-tab {
+  flex: 1;
+  background: transparent;
+  border: none;
+  padding: 0.5rem 0.5rem;
+  font-size: 0.8rem;
+  font-weight: 500;
+  border-radius: var(--radius-sm);
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.signer-tab.active {
+  background-color: var(--bg-card);
+  color: var(--text-main);
+  box-shadow: var(--shadow-sm);
+}
+
+.signer-panel {
+  display: none;
+  margin-top: 1rem;
+}
+
+.signer-panel.active {
+  display: block;
+}
+
+/* ==========================================================================
+   Alertas y Detalles Avanzados
+   ========================================================================== */
+.info-alert {
+  padding: 0.85rem 1rem;
+  border-radius: var(--radius-md);
+  background-color: var(--bg);
+  border: 1px solid var(--border);
+  font-size: 0.85rem;
+  line-height: 1.45;
+}
+
+.info-alert-warning {
+  border-color: var(--warning);
+  background-color: var(--warning-bg);
+  color: var(--warning);
+}
+
+.checkbox-label, .radio-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+  font-size: 0.875rem;
+  cursor: pointer;
+  user-select: none;
+}
+
+.radio-row {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.details-advanced {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 0.75rem 1rem;
+  background-color: var(--bg);
+}
+
+.details-advanced summary {
+  font-size: 0.85rem;
+  font-weight: 600;
+  cursor: pointer;
+  color: var(--text-main);
+}
+
+.advanced-body {
+  margin-top: 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+/* ==========================================================================
+   Botones
+   ========================================================================== */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  padding: 0.65rem 1.25rem;
+  font-size: 0.9rem;
+  font-weight: 600;
+  border-radius: var(--radius-md);
+  border: 1px solid transparent;
+  cursor: pointer;
+  text-decoration: none;
+  transition: all 0.15s ease;
+}
+
+.btn-block {
+  width: 100%;
+}
+
+.btn-primary {
+  background-color: var(--accent);
+  color: #ffffff;
+}
+
+.btn-primary:hover:not(:disabled) {
+  background-color: var(--accent-hover);
+}
+
+.btn-success {
+  background-color: var(--success);
+  color: #ffffff;
+}
+
+.btn-large {
+  padding: 0.85rem 1.5rem;
+  font-size: 1rem;
+}
+
+.btn-outline {
+  border-color: var(--border);
+  background-color: var(--bg-card);
+  color: var(--text-main);
+}
+
+.btn-outline:hover {
+  border-color: var(--border-hover);
+  background-color: var(--bg);
+}
+
+.btn-sm {
+  padding: 0.35rem 0.75rem;
+  font-size: 0.8rem;
+}
+
+.btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.spinner {
+  width: 1rem;
+  height: 1rem;
+  border: 2px solid rgba(255, 255, 255, 0.3);
+  border-top-color: #ffffff;
+  border-radius: 50%;
+  animation: spin 0.6s linear infinite;
+}
+
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+
+/* ==========================================================================
+   Resultados de Verificación y Firma
+   ========================================================================== */
+.result-card {
+  min-height: 380px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+
+.empty-state {
+  text-align: center;
+  padding: 3rem 1.5rem;
+  color: var(--text-muted);
+}
+
+.empty-state svg {
+  margin-bottom: 1rem;
+  opacity: 0.5;
+}
+
+/* Banner de veredicto */
+.verdict-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 1rem;
+  padding: 1.25rem;
+  border-radius: var(--radius-md);
+  margin-bottom: 1.5rem;
+  border: 1px solid var(--border);
+}
+
+.verdict-banner.valid {
+  background-color: var(--success-bg);
+  border-color: var(--success);
+}
+
+.verdict-banner.invalid {
+  background-color: var(--danger-bg);
+  border-color: var(--danger);
+}
+
+.verdict-banner.indeterminate {
+  background-color: var(--warning-bg);
+  border-color: var(--warning);
+}
+
+.verdict-icon {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.valid .verdict-icon {
+  background-color: var(--success);
+  color: #ffffff;
+}
+
+.invalid .verdict-icon {
+  background-color: var(--danger);
+  color: #ffffff;
+}
+
+.indeterminate .verdict-icon {
+  background-color: var(--warning);
+  color: #ffffff;
+}
+
+.verdict-badge {
+  font-size: 0.75rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  padding: 2px 6px;
+  border-radius: var(--radius-sm);
+  display: inline-block;
+  margin-bottom: 0.35rem;
+}
+
+.valid .verdict-badge {
+  background-color: var(--success);
+  color: #ffffff;
+}
+
+.invalid .verdict-badge {
+  background-color: var(--danger);
+  color: #ffffff;
+}
+
+.indeterminate .verdict-badge {
+  background-color: var(--warning);
+  color: #ffffff;
+}
+
+.verdict-title {
+  font-size: 1.15rem;
+  font-weight: 700;
+  margin-bottom: 0.25rem;
+}
+
+.verdict-desc {
+  font-size: 0.85rem;
+  color: var(--text-main);
+  word-break: break-word;
+}
+
+/* Tarjeta individual de firmante */
+.signer-card {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 1rem;
+  margin-bottom: 1rem;
+  background-color: var(--bg);
+}
+
+.signer-card-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 0.75rem;
+  padding-bottom: 0.5rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.signer-name {
+  font-size: 0.95rem;
+  font-weight: 600;
+}
+
+.check-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 0.5rem;
+}
+
+.check-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  font-size: 0.825rem;
+}
+
+.check-item svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.check-success svg {
+  color: var(--success);
+}
+
+.check-danger svg {
+  color: var(--danger);
+}
+
+.check-warning svg {
+  color: var(--warning);
+}
+
+.check-label {
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.check-val {
+  color: var(--text-main);
+  word-break: break-all;
+}
+
+/* Acordeón de CLI */
+.cli-output-accordion {
+  margin-top: 1.25rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 0.75rem 1rem;
+  background-color: var(--bg);
+}
+
+.cli-output-accordion summary {
+  font-size: 0.85rem;
+  font-weight: 600;
+  cursor: pointer;
+  color: var(--text-muted);
+}
+
+.code-wrapper {
+  position: relative;
+  margin-top: 0.75rem;
+}
+
+.btn-copy {
+  position: absolute;
+  top: 0.5rem;
+  right: 0.5rem;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  color: var(--text-muted);
+  font-size: 0.75rem;
+  padding: 2px 8px;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+
+.btn-copy:hover {
+  color: var(--text-main);
+}
+
+.cli-pre {
+  background-color: var(--code-bg);
+  color: var(--text-main);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.785rem;
+  line-height: 1.45;
+  padding: 1rem;
+  border-radius: var(--radius-sm);
+  overflow-x: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+/* Éxito de firma */
+.success-card {
+  text-align: center;
+  padding: 2rem 1rem;
+}
+
+.success-icon {
+  width: 56px;
+  height: 56px;
+  background-color: var(--success-bg);
+  color: var(--success);
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 1rem;
+}
+
+.download-box {
+  margin-top: 1.5rem;
+  margin-bottom: 1rem;
+}
+
+/* ==========================================================================
+   Panel DNIe y PIN Guard
+   ========================================================================== */
+.grid-dnie {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 1.5rem;
+  margin-bottom: 1.5rem;
+}
+
+@media (min-width: 800px) {
+  .grid-dnie {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+.dnie-card {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.status-indicator-box {
+  display: flex;
+  align-items: center;
+  gap: 0.85rem;
+  padding: 0.85rem;
+  background-color: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+
+.status-circle {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background-color: var(--text-muted);
+}
+
+.status-circle.active {
+  background-color: var(--success);
+  box-shadow: 0 0 0 3px var(--success-bg);
+}
+
+.status-circle.error {
+  background-color: var(--danger);
+  box-shadow: 0 0 0 3px var(--danger-bg);
+}
+
+.dnie-meta-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  font-size: 0.85rem;
+}
+
+.meta-row {
+  display: flex;
+  justify-content: space-between;
+  padding-bottom: 0.35rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.meta-label {
+  color: var(--text-muted);
+}
+
+.meta-val {
+  font-weight: 500;
+  text-align: right;
+}
+
+/* Indicador de intentos PIN Guard */
+.pin-gauge-container {
+  margin-top: 0.5rem;
+  margin-bottom: 0.5rem;
+}
+
+.pin-gauge {
+  display: flex;
+  gap: 0.5rem;
+  margin-bottom: 0.5rem;
+}
+
+.pin-step {
+  flex: 1;
+  text-align: center;
+  padding: 0.5rem;
+  border-radius: var(--radius-sm);
+  background-color: var(--bg);
+  border: 1px solid var(--border);
+}
+
+.pin-step span {
+  display: block;
+  font-size: 1.1rem;
+  font-weight: 700;
+}
+
+.pin-step small {
+  font-size: 0.7rem;
+  color: var(--text-muted);
+}
+
+.pin-step.current {
+  border-color: var(--accent);
+  background-color: var(--bg-card);
+  box-shadow: 0 0 0 2px var(--accent);
+}
+
+.pin-step-danger.current {
+  border-color: var(--danger);
+  box-shadow: 0 0 0 2px var(--danger);
+}
+
+.pin-gauge-summary {
+  font-size: 0.85rem;
+  text-align: center;
+}
+
+.pin-actions {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.card-certs {
+  margin-top: 1.5rem;
+}
+
+.cert-item {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 1rem;
+  margin-top: 0.75rem;
+  background-color: var(--bg);
+}
+
+.cert-role {
+  font-weight: 700;
+  font-size: 0.9rem;
+  color: var(--accent);
+  margin-bottom: 0.35rem;
+}
+
+/* ==========================================================================
+   Panel de Ayuda
+   ========================================================================== */
+.help-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 1.25rem;
+}
+
+@media (min-width: 700px) {
+  .help-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+.help-card h3 {
+  font-size: 1rem;
+  font-weight: 600;
+  margin-bottom: 0.5rem;
+}
+
+.help-card p {
+  font-size: 0.875rem;
+  color: var(--text-muted);
+  line-height: 1.5;
+  margin-bottom: 0.75rem;
+}
+
+/* ==========================================================================
+   Toast y Pie de Página
+   ========================================================================== */
+.app-footer {
+  margin-top: auto;
+  border-top: 1px solid var(--border);
+  background-color: var(--bg-surface);
+  padding: 1.5rem 0;
+  font-size: 0.825rem;
+}
+
+.footer-inner {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.25rem;
+  text-align: center;
+}
+
+.toast {
+  position: fixed;
+  bottom: 2rem;
+  right: 2rem;
+  background-color: var(--bg-surface);
+  color: var(--text-main);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-lg);
+  border-radius: var(--radius-md);
+  padding: 0.85rem 1.25rem;
+  font-size: 0.875rem;
+  z-index: 100;
+  transition: all 0.2s ease;
+}
+
+.toast.toast-error {
+  border-color: var(--danger);
+  background-color: var(--danger-bg);
+  color: var(--danger);
+}
+
+.toast.toast-success {
+  border-color: var(--success);
+  background-color: var(--success-bg);
+  color: var(--success);
+}
+
+.hidden {
+  display: none !important;
+}

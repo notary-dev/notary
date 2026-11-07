@@ -49,12 +49,23 @@ pip install -e .
 ## Usage
 
 ```
+notary web    [--host HOST] [--port PORT] [--no-browser]
 notary info   [--module PATH]
 notary sign   <file> [--format detached|attached|pades] [--tsa URL ...] [--out FILE] [--module PATH] [--key KEY.pem --cert CERT.pem] [--no-timestamp]
 notary verify <proof.csig> [--content FILE] [--trust FILE ...] [--at TIME]
 notary cosign <proof.csig> <file> [--tsa URL ...] [--out FILE] [--module PATH] [--key KEY.pem --cert CERT.pem] [--ltv [--chain CERT ...]]
 ```
 `sign` and `cosign` also accept `--ltv [--chain CERT ...]` (see below).
+
+### 0. Interfaz web gráfica (`notary web`)
+Inicia una aplicación web ligera, moderna y fácil de usar en el navegador local (`http://127.0.0.1:5000`):
+```bash
+notary web
+```
+- **Verificación interactiva:** arrastra tu archivo `.csig` o PDF y obtén al instante el veredicto desglosado (integridad del documento, firma matemática, cadena X.509, sello de tiempo RFC 3161 y estado OCSP / LTV).
+- **Firma sencilla:** firma con DNIe físico, con tus propios certificados PEM o con certificados de prueba de desarrollo con un solo clic.
+- **Co-firma y diagnóstico:** añade firmas paralelas y comprueba el estado de tus lectores PKCS#11 y el contador de seguridad del PIN Guard.
+- **Diseño moderno:** tema claro y oscuro automático, drag & drop, completamente autocontenido (sin dependencias externas ni conexión a CDNs).
 
 ### 1. Card diagnostics (`notary info`)
 - Lists PKCS#11 readers and slots, shows the PIN security flags (`USER_PIN_FINAL_TRY`, `USER_PIN_LOCKED`, etc.) and reads the card's public certificates in a session without login (**it never asks for the PIN**).

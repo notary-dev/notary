@@ -13,6 +13,7 @@ dependencies = [
     "cryptography",
     "pypdf",
     "requests",
+    "Flask>=3.0",
 ]
 
 [project.scripts]

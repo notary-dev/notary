@@ -1,0 +1,586 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="light dark">
+  <title>Notary — Firma Electrónica CAdES-T y DNIe</title>
+  <link rel="icon" type="image/png" href="/static/logo.png">
+  <link rel="stylesheet" href="/static/css/style.css">
+</head>
+<body>
+  <header class="app-header">
+    <div class="header-inner container">
+      <div class="brand">
+        <img src="/static/logo.png" alt="Logo de Notary" class="brand-logo" width="44" height="44">
+        <div>
+          <h1 class="brand-title">Notary</h1>
+          <p class="brand-subtitle">Firma electrónica CAdES-T, sellos RFC 3161 y DNIe</p>
+        </div>
+      </div>
+      <div class="header-actions">
+        <div class="theme-switch" role="group" aria-label="Selector de tema">
+          <button type="button" class="theme-btn active" data-theme="auto" title="Tema automático del sistema" aria-pressed="true">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="5"/><path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/></svg>
+            <span>Auto</span>
+          </button>
+          <button type="button" class="theme-btn" data-theme="light" title="Modo claro" aria-pressed="false">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+          </button>
+          <button type="button" class="theme-btn" data-theme="dark" title="Modo oscuro" aria-pressed="false">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+          </button>
+        </div>
+        <span class="badge badge-outline">v0.1.0</span>
+      </div>
+    </div>
+  </header>
+
+  <nav class="app-nav" aria-label="Navegación principal">
+    <div class="container nav-tabs" role="tablist">
+      <button class="nav-tab active" role="tab" id="tab-verify" aria-selected="true" aria-controls="panel-verify">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"/></svg>
+        <span>Verificar firma</span>
+      </button>
+      <button class="nav-tab" role="tab" id="tab-sign" aria-selected="false" aria-controls="panel-sign">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z"/></svg>
+        <span>Firmar documento</span>
+      </button>
+      <button class="nav-tab" role="tab" id="tab-cosign" aria-selected="false" aria-controls="panel-cosign">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z"/></svg>
+        <span>Co-firmar</span>
+      </button>
+      <button class="nav-tab" role="tab" id="tab-dnie" aria-selected="false" aria-controls="panel-dnie">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="3"/><line x1="7" y1="8" x2="11" y2="8"/><line x1="7" y1="12" x2="17" y2="12"/><line x1="7" y1="16" x2="14" y2="16"/></svg>
+        <span>DNIe y PIN Guard</span>
+      </button>
+      <button class="nav-tab" role="tab" id="tab-help" aria-selected="false" aria-controls="panel-help">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 015.83 1c0 2-3 3-3 3M12 17h.01"/></svg>
+        <span>Guía y ayuda</span>
+      </button>
+    </div>
+  </nav>
+
+  <main class="container app-main">
+    <!-- PANEL 1: VERIFICAR FIRMA -->
+    <section class="tab-panel active" id="panel-verify" role="tabpanel" aria-labelledby="tab-verify">
+      <div class="panel-header">
+        <h2>Verificar firma digital</h2>
+        <p class="text-muted">Comprueba la integridad del documento, la validez del certificado, el sello de tiempo RFC 3161 y el estado OCSP de archivos <code>.csig</code> o <code>.pdf</code> firmados con PAdES.</p>
+      </div>
+
+      <div class="two-columns">
+        <form id="form-verify" class="card form-card">
+          <fieldset>
+            <legend class="section-title">Archivos de verificación</legend>
+
+            <!-- Archivo de prueba (.csig o PDF) -->
+            <div class="field-group">
+              <label for="verify-proof">Archivo de firma (.csig o PDF firmado) <span class="required">*</span></label>
+              <div class="dropzone" id="dz-proof" tabindex="0" role="button" aria-describedby="proof-hint">
+                <input type="file" id="verify-proof" name="proof_file" accept=".csig,.pdf" required class="dropzone-input">
+                <div class="dz-prompt">
+                  <svg class="dz-icon" width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5M12 3v12"/></svg>
+                  <p class="dz-text"><strong>Arrastra el archivo de firma</strong> o haz clic para seleccionarlo</p>
+                  <p class="dz-sub" id="proof-hint">Archivos admitidos: <code>.csig</code> (CAdES) o <code>.pdf</code> (PAdES)</p>
+                </div>
+                <div class="dz-preview hidden">
+                  <div class="file-info">
+                    <span class="file-name"></span>
+                    <span class="file-size text-muted"></span>
+                  </div>
+                  <button type="button" class="btn-icon dz-remove" title="Quitar archivo">&times;</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Archivo original (requerido si detached) -->
+            <div class="field-group">
+              <label for="verify-content">Documento original <span class="text-muted">(obligatorio si la firma es separada / detached)</span></label>
+              <div class="dropzone" id="dz-content" tabindex="0" role="button" aria-describedby="content-hint">
+                <input type="file" id="verify-content" name="content_file" class="dropzone-input">
+                <div class="dz-prompt">
+                  <svg class="dz-icon" width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+                  <p class="dz-text"><strong>Arrastra el documento original</strong> (PDF, texto, imagen...)</p>
+                  <p class="dz-sub" id="content-hint">Si la firma es attached o PAdES, puedes dejar este campo vacío</p>
+                </div>
+                <div class="dz-preview hidden">
+                  <div class="file-info">
+                    <span class="file-name"></span>
+                    <span class="file-size text-muted"></span>
+                  </div>
+                  <button type="button" class="btn-icon dz-remove" title="Quitar archivo">&times;</button>
+                </div>
+              </div>
+            </div>
+          </fieldset>
+
+          <!-- Opciones avanzadas de verificación -->
+          <details class="details-advanced">
+            <summary>Opciones avanzadas (certificados de confianza y fecha de evaluación)</summary>
+            <div class="advanced-body">
+              <div class="field-group">
+                <label class="checkbox-label">
+                  <input type="checkbox" id="verify-use-test-ca" name="use_test_ca" value="true" checked>
+                  <span>Confiar automáticamente en la <strong>Test CA local</strong> (desarrollo/pruebas)</span>
+                </label>
+              </div>
+
+              <div class="field-group">
+                <label for="verify-trust">Certificados raíz adicionales de confianza (.crt / .pem)</label>
+                <input type="file" id="verify-trust" name="trust_files" multiple accept=".crt,.cer,.pem" class="form-input">
+                <span class="hint">Ejemplo: certificados raíz de DNIe (ACRaiz2.crt, AC006.crt) o de la TSA.</span>
+              </div>
+
+              <div class="field-group">
+                <label for="verify-at">Instante de evaluación temporal (--at)</label>
+                <input type="text" id="verify-at" name="at_time" placeholder="2026-11-07T12:00:00Z" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" class="form-input">
+                <span class="hint">Formato ISO 8601 en UTC. Por defecto se evalúa en el instante del sello de tiempo (o en la hora actual).</span>
+              </div>
+            </div>
+          </details>
+
+          <button type="submit" class="btn btn-primary btn-block" id="btn-submit-verify">
+            <span class="btn-text">Verificar firma</span>
+            <span class="spinner hidden" aria-hidden="true"></span>
+          </button>
+        </form>
+
+        <!-- Resultados de la verificación -->
+        <div class="card result-card" id="verify-result-card" aria-live="polite">
+          <div class="empty-state" id="verify-empty">
+            <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
+            <p>Selecciona un archivo y pulsa <strong>Verificar firma</strong> para ver el informe detallado.</p>
+          </div>
+
+          <div id="verify-content-result" class="hidden">
+            <!-- Veredicto principal banner -->
+            <div class="verdict-banner" id="verdict-banner">
+              <div class="verdict-icon" id="verdict-icon"></div>
+              <div class="verdict-details">
+                <span class="verdict-badge" id="verdict-badge">VALID</span>
+                <h3 class="verdict-title" id="verdict-title">Firma válida</h3>
+                <p class="verdict-desc" id="verdict-desc"></p>
+              </div>
+            </div>
+
+            <!-- Lista de firmantes -->
+            <div id="signers-list" class="signers-container"></div>
+
+            <!-- Salida detallada CLI -->
+            <details class="cli-output-accordion">
+              <summary>Ver registro detallado de ejecución (CLI)</summary>
+              <div class="code-wrapper">
+                <button type="button" class="btn-copy" id="btn-copy-log" title="Copiar al portapapeles">Copiar</button>
+                <pre class="cli-pre" id="cli-output-text"></pre>
+              </div>
+            </details>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- PANEL 2: FIRMAR DOCUMENTO -->
+    <section class="tab-panel" id="panel-sign" role="tabpanel" aria-labelledby="tab-sign" hidden>
+      <div class="panel-header">
+        <h2>Firmar documento</h2>
+        <p class="text-muted">Genera firmas digitales CAdES-T con sello de tiempo RFC 3161 usando tu DNIe, tus propios certificados PEM o los certificados de prueba generados.</p>
+      </div>
+
+      <div class="two-columns">
+        <form id="form-sign" class="card form-card">
+          <fieldset>
+            <legend class="section-title">Documento a firmar</legend>
+            <div class="field-group">
+              <label for="sign-doc">Seleccionar documento <span class="required">*</span></label>
+              <div class="dropzone" id="dz-sign-doc" tabindex="0" role="button">
+                <input type="file" id="sign-doc" name="document_file" required class="dropzone-input">
+                <div class="dz-prompt">
+                  <svg class="dz-icon" width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5M12 3v12"/></svg>
+                  <p class="dz-text"><strong>Arrastra el documento a firmar</strong> o selecciónalo</p>
+                  <p class="dz-sub">Cualquier tipo de archivo (PDF, DOCX, TXT, etc.)</p>
+                </div>
+                <div class="dz-preview hidden">
+                  <div class="file-info">
+                    <span class="file-name"></span>
+                    <span class="file-size text-muted"></span>
+                  </div>
+                  <button type="button" class="btn-icon dz-remove" title="Quitar archivo">&times;</button>
+                </div>
+              </div>
+            </div>
+          </fieldset>
+
+          <fieldset>
+            <legend class="section-title">Formato de firma</legend>
+            <div class="format-chips" role="radiogroup" aria-label="Formato de firma">
+              <label class="chip-option">
+                <input type="radio" name="format" value="detached" checked>
+                <div class="chip-content">
+                  <span class="chip-title">CAdES Detached</span>
+                  <span class="chip-desc">Firma separada (.csig). El documento original se conserva intacto.</span>
+                </div>
+              </label>
+              <label class="chip-option">
+                <input type="radio" name="format" value="attached">
+                <div class="chip-content">
+                  <span class="chip-title">CAdES Attached</span>
+                  <span class="chip-desc">Firma con contenido incrustado (.csig). Todo en un único fichero.</span>
+                </div>
+              </label>
+              <label class="chip-option">
+                <input type="radio" name="format" value="pades">
+                <div class="chip-content">
+                  <span class="chip-title">PAdES (PDF)</span>
+                  <span class="chip-desc">Firma incrustada dentro de un PDF (.signed.pdf). Visible en lectores PDF.</span>
+                </div>
+              </label>
+            </div>
+          </fieldset>
+
+          <fieldset>
+            <legend class="section-title">Método de firma</legend>
+            <div class="signer-tabs" role="tablist">
+              <button type="button" class="signer-tab active" data-signer="test">⚡ Certificados de prueba</button>
+              <button type="button" class="signer-tab" data-signer="software">📁 Certificado PEM propio</button>
+              <button type="button" class="signer-tab" data-signer="dnie">💳 DNIe (Lector PKCS#11)</button>
+            </div>
+            <input type="hidden" name="signer_type" id="signer_type" value="test">
+
+            <!-- Panel Test Certs -->
+            <div class="signer-panel active" id="signer-panel-test">
+              <div class="info-alert">
+                <p><strong>Modo desarrollo rápido:</strong> Utiliza la entidad emisora de pruebas (Notary Test CA) generada en <code>tools/test_certs</code>. Te permite firmar inmediatamente sin lector de DNIe ni hardware externo.</p>
+              </div>
+            </div>
+
+            <!-- Panel Software PEM -->
+            <div class="signer-panel" id="signer-panel-software" hidden>
+              <div class="field-group">
+                <label for="sign-key">Clave privada (.key / .pem)</label>
+                <input type="file" id="sign-key" name="key_file" accept=".key,.pem" class="form-input">
+              </div>
+              <div class="field-group">
+                <label for="sign-cert">Certificado X.509 (.crt / .pem)</label>
+                <input type="file" id="sign-cert" name="cert_file" accept=".crt,.cer,.pem" class="form-input">
+              </div>
+            </div>
+
+            <!-- Panel DNIe -->
+            <div class="signer-panel" id="signer-panel-dnie" hidden>
+              <div class="info-alert info-alert-warning">
+                <p><strong>Seguridad del PIN:</strong> Notary comprueba que el DNIe no esté bloqueado antes de solicitar el PIN. El PIN nunca se almacena en disco.</p>
+              </div>
+              <div class="field-group">
+                <label for="dnie-pin">PIN del DNIe</label>
+                <input type="password" id="dnie-pin" name="pin" placeholder="Introduce el PIN de tu DNIe" inputmode="numeric" autocomplete="current-password" autocorrect="off" autocapitalize="off" spellcheck="false" class="form-input">
+                <span class="hint">Si lo dejas en blanco, la aplicación te lo solicitará de forma segura.</span>
+              </div>
+            </div>
+          </fieldset>
+
+          <!-- Opciones adicionales de sellado y LTV -->
+          <details class="details-advanced">
+            <summary>Sello de tiempo y validación a largo plazo (LTV)</summary>
+            <div class="advanced-body">
+              <div class="field-group">
+                <label>Sello de tiempo RFC 3161</label>
+                <div class="radio-row">
+                  <label class="radio-label">
+                    <input type="radio" name="timestamp_type" value="default" checked>
+                    <span>Servidores oficiales (tss.accv.es, freetsa, digicert...) [CAdES-T]</span>
+                  </label>
+                  <label class="radio-label">
+                    <input type="radio" name="timestamp_type" value="none">
+                    <span>Omitir sello (CAdES-BES, solo para pruebas locales)</span>
+                  </label>
+                  <label class="radio-label">
+                    <input type="radio" name="timestamp_type" value="custom">
+                    <span>TSA personalizada</span>
+                  </label>
+                </div>
+              </div>
+
+              <div class="field-group hidden" id="custom-tsa-group">
+                <label for="custom-tsa">URL de la TSA personalizada</label>
+                <input type="url" id="custom-tsa" name="custom_tsa" placeholder="http://tss.accv.es:8318/tsa" class="form-input">
+              </div>
+
+              <div class="field-group">
+                <label class="checkbox-label">
+                  <input type="checkbox" id="sign-ltv" name="ltv" value="true">
+                  <span><strong>Habilitar LTV (CAdES-LT):</strong> Incrusta la cadena completa y respuesta OCSP en la firma para que pueda verificarse sin conexión años después.</span>
+                </label>
+              </div>
+
+              <div class="field-group hidden" id="chain-files-group">
+                <label for="sign-chain">Certificados emisores intermedios (opcional para --ltv)</label>
+                <input type="file" id="sign-chain" name="chain_files" multiple accept=".crt,.cer,.pem" class="form-input">
+              </div>
+            </div>
+          </details>
+
+          <button type="submit" class="btn btn-primary btn-block" id="btn-submit-sign">
+            <span class="btn-text">Firmar documento</span>
+            <span class="spinner hidden" aria-hidden="true"></span>
+          </button>
+        </form>
+
+        <!-- Resultado de la firma -->
+        <div class="card result-card" id="sign-result-card" aria-live="polite">
+          <div class="empty-state" id="sign-empty">
+            <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M12 4v16m8-8H4"/></svg>
+            <p>Rellena el formulario y pulsa <strong>Firmar documento</strong> para obtener el fichero firmado con sellado oficial.</p>
+          </div>
+
+          <div id="sign-content-result" class="hidden">
+            <div class="success-card">
+              <div class="success-icon">
+                <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg>
+              </div>
+              <h3>¡Documento firmado con éxito!</h3>
+              <p id="sign-filename" class="text-muted"></p>
+
+              <div class="download-box">
+                <a href="#" id="btn-download-signed" class="btn btn-success btn-large" download>
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>
+                  <span>Descargar archivo firmado</span>
+                </a>
+              </div>
+            </div>
+
+            <details class="cli-output-accordion" open>
+              <summary>Detalles de la generación y registro</summary>
+              <pre class="cli-pre" id="sign-log-text"></pre>
+            </details>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- PANEL 3: CO-FIRMAR -->
+    <section class="tab-panel" id="panel-cosign" role="tabpanel" aria-labelledby="tab-cosign" hidden>
+      <div class="panel-header">
+        <h2>Co-firmar en paralelo</h2>
+        <p class="text-muted">Añade una firma adicional de otro firmante a un archivo <code>.csig</code> existente sin invalidar las firmas anteriores (genera <code>.multi.csig</code>).</p>
+      </div>
+
+      <div class="two-columns">
+        <form id="form-cosign" class="card form-card">
+          <fieldset>
+            <legend class="section-title">Firma existente y documento</legend>
+            <div class="field-group">
+              <label for="cosign-proof">Archivo .csig original <span class="required">*</span></label>
+              <div class="dropzone" id="dz-cosign-proof" tabindex="0" role="button">
+                <input type="file" id="cosign-proof" name="proof_file" accept=".csig" required class="dropzone-input">
+                <div class="dz-prompt">
+                  <svg class="dz-icon" width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
+                  <p class="dz-text"><strong>Arrastra el archivo .csig previo</strong></p>
+                </div>
+                <div class="dz-preview hidden">
+                  <div class="file-info"><span class="file-name"></span><span class="file-size text-muted"></span></div>
+                  <button type="button" class="btn-icon dz-remove" title="Quitar archivo">&times;</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="field-group">
+              <label for="cosign-doc">Documento original firmado <span class="required">*</span></label>
+              <div class="dropzone" id="dz-cosign-doc" tabindex="0" role="button">
+                <input type="file" id="cosign-doc" name="document_file" required class="dropzone-input">
+                <div class="dz-prompt">
+                  <svg class="dz-icon" width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/></svg>
+                  <p class="dz-text"><strong>Arrastra el documento original</strong></p>
+                </div>
+                <div class="dz-preview hidden">
+                  <div class="file-info"><span class="file-name"></span><span class="file-size text-muted"></span></div>
+                  <button type="button" class="btn-icon dz-remove" title="Quitar archivo">&times;</button>
+                </div>
+              </div>
+            </div>
+          </fieldset>
+
+          <fieldset>
+            <legend class="section-title">Nuevo firmante</legend>
+            <div class="signer-tabs" role="tablist">
+              <button type="button" class="signer-tab active" data-signer="test">⚡ Certificados de prueba</button>
+              <button type="button" class="signer-tab" data-signer="software">📁 Certificado PEM propio</button>
+              <button type="button" class="signer-tab" data-signer="dnie">💳 DNIe</button>
+            </div>
+            <input type="hidden" name="signer_type" id="cosign_signer_type" value="test">
+
+            <div class="signer-panel active" id="cosign-panel-test">
+              <p class="text-muted">Se firmará en paralelo con los certificados de prueba locales.</p>
+            </div>
+            <div class="signer-panel" id="cosign-panel-software" hidden>
+              <div class="field-group">
+                <label for="cosign-key">Clave privada (.key / .pem)</label>
+                <input type="file" id="cosign-key" name="key_file" class="form-input">
+              </div>
+              <div class="field-group">
+                <label for="cosign-cert">Certificado X.509 (.crt / .pem)</label>
+                <input type="file" id="cosign-cert" name="cert_file" class="form-input">
+              </div>
+            </div>
+            <div class="signer-panel" id="cosign-panel-dnie" hidden>
+              <div class="field-group">
+                <label for="cosign-pin">PIN del DNIe</label>
+                <input type="password" id="cosign-pin" name="pin" placeholder="PIN del DNIe" inputmode="numeric" class="form-input">
+              </div>
+            </div>
+          </fieldset>
+
+          <button type="submit" class="btn btn-primary btn-block" id="btn-submit-cosign">
+            <span class="btn-text">Añadir co-firma</span>
+            <span class="spinner hidden" aria-hidden="true"></span>
+          </button>
+        </form>
+
+        <div class="card result-card" id="cosign-result-card" aria-live="polite">
+          <div class="empty-state" id="cosign-empty">
+            <p>Selecciona los archivos y pulsa <strong>Añadir co-firma</strong> para obtener la prueba multi-firmante.</p>
+          </div>
+          <div id="cosign-content-result" class="hidden">
+            <div class="success-card">
+              <div class="success-icon">
+                <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg>
+              </div>
+              <h3>¡Co-firma generada con éxito!</h3>
+              <p id="cosign-filename" class="text-muted"></p>
+              <div class="download-box">
+                <a href="#" id="btn-download-cosigned" class="btn btn-success btn-large" download>
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>
+                  <span>Descargar archivo multi-firma</span>
+                </a>
+              </div>
+            </div>
+            <details class="cli-output-accordion" open>
+              <summary>Registro de la operación</summary>
+              <pre class="cli-pre" id="cosign-log-text"></pre>
+            </details>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- PANEL 4: ESTADO DNIE Y PIN GUARD -->
+    <section class="tab-panel" id="panel-dnie" role="tabpanel" aria-labelledby="tab-dnie" hidden>
+      <div class="panel-header">
+        <div class="panel-header-row">
+          <div>
+            <h2>Diagnóstico de DNIe y PIN Guard</h2>
+            <p class="text-muted">Consulta de ranuras PKCS#11, certificados públicos del chip y protección de intentos de PIN.</p>
+          </div>
+          <button type="button" class="btn btn-outline" id="btn-refresh-dnie">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M23 4v6h-6M1 20v-6h6M3.51 9a9 9 0 0114.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0020.49 15"/></svg>
+            <span>Actualizar diagnóstico</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="grid-dnie">
+        <!-- Tarjeta de estado de lector y chip -->
+        <div class="card dnie-card">
+          <h3 class="card-title">Estado del lector y la tarjeta</h3>
+          <div class="status-indicator-box" id="dnie-status-box">
+            <div class="status-circle" id="dnie-status-circle"></div>
+            <div>
+              <strong id="dnie-status-title">Buscando lectores...</strong>
+              <p class="text-muted" id="dnie-status-desc">Comprobando módulos PKCS#11</p>
+            </div>
+          </div>
+
+          <div class="dnie-meta-list" id="dnie-meta-list">
+            <div class="meta-row"><span class="meta-label">Módulo PKCS#11:</span><span class="meta-val" id="dnie-module">-</span></div>
+            <div class="meta-row"><span class="meta-label">Ranuras detectadas:</span><span class="meta-val" id="dnie-readers-count">0</span></div>
+            <div class="meta-row"><span class="meta-label">Tarjeta insertada:</span><span class="meta-val" id="dnie-token-present">NO</span></div>
+            <div class="meta-row"><span class="meta-label">Número de serie:</span><span class="meta-val" id="dnie-serial">-</span></div>
+            <div class="meta-row"><span class="meta-label">Etiqueta del token:</span><span class="meta-val" id="dnie-label">-</span></div>
+          </div>
+        </div>
+
+        <!-- Tarjeta de protección PIN Guard -->
+        <div class="card dnie-card">
+          <h3 class="card-title">Protección PIN Guard</h3>
+          <p class="text-muted">El DNIe se bloquea tras 3 fallos consecutivos. Notary cuenta los errores y se niega a solicitar el PIN tras 2 fallos para evitar el bloqueo del chip.</p>
+
+          <div class="pin-gauge-container">
+            <div class="pin-gauge" id="pin-gauge">
+              <div class="pin-step" id="step-0"><span>0</span><small>Seguro</small></div>
+              <div class="pin-step" id="step-1"><span>1</span><small>Aviso</small></div>
+              <div class="pin-step" id="step-2"><span>2</span><small>Rechazo</small></div>
+              <div class="pin-step pin-step-danger" id="step-3"><span>3</span><small>Bloqueo</small></div>
+            </div>
+            <p class="pin-gauge-summary" id="pin-gauge-summary">Contador de fallos locales: <strong>0 / 2</strong> permitidos</p>
+          </div>
+
+          <div class="pin-actions">
+            <button type="button" class="btn btn-outline btn-sm" id="btn-reset-pin-guard">Reiniciar contador a 0</button>
+            <button type="button" class="btn btn-outline btn-sm" id="btn-set-pin-guard">Fijar contador...</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Certificados encontrados en la tarjeta -->
+      <div class="card card-certs">
+        <h3 class="card-title">Certificados encontrados en la tarjeta</h3>
+        <div id="dnie-certs-container">
+          <p class="text-muted">Inspeccionando tarjeta...</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- PANEL 5: GUÍA Y AYUDA -->
+    <section class="tab-panel" id="panel-help" role="tabpanel" aria-labelledby="tab-help" hidden>
+      <div class="panel-header">
+        <h2>Guía rápida de Notary</h2>
+        <p class="text-muted">Conceptos clave, tipos de firma y cómo verificar la interoperabilidad con herramientas oficiales como AutoFirma.</p>
+      </div>
+
+      <div class="help-grid">
+        <article class="card help-card">
+          <h3>¿Qué es CAdES-T?</h3>
+          <p>Es una firma electrónica avanzada que incluye un <strong>sello de tiempo RFC 3161</strong> emitido por una Autoridad de Sellado de Tiempo (TSA) acreditada. Demuestra de manera irrefutable que el documento existía y estaba firmado antes del instante certificado, independientemente del reloj local del ordenador.</p>
+        </article>
+
+        <article class="card help-card">
+          <h3>¿Qué diferencia hay con CAdES-BES?</h3>
+          <p>En CAdES-BES solo existe el atributo <code>signingTime</code>, que es una simple declaración del firmante y puede ser manipulada cambiando la fecha del sistema. Notary siempre exige sellado de tiempo real salvo que se fuerce la opción de pruebas locales.</p>
+        </article>
+
+        <article class="card help-card">
+          <h3>Validación a largo plazo (LTV / CAdES-LT)</h3>
+          <p>Con <code>--ltv</code>, la firma incorpora toda la cadena de certificados emisores y una respuesta OCSP criptográfica. Esto permite que la firma pueda ser verificada válidamente dentro de muchos años, incluso sin conexión a Internet o tras la caducidad del certificado original.</p>
+        </article>
+
+        <article class="card help-card">
+          <h3>Firma PAdES en PDF</h3>
+          <p>Incrusta la firma digital directamente en el PDF mediante una actualización incremental según la norma ISO 32000. Los bytes originales nunca se tocan y la firma es visible en Adobe Acrobat Reader u otros visores PDF.</p>
+        </article>
+
+        <article class="card help-card">
+          <h3>Compatibilidad con AutoFirma</h3>
+          <p>Los archivos <code>.csig</code> producidos por Notary son plenamente interoperables con AutoFirma del Gobierno de España y la plataforma VALIDe. Puedes abrir cualquier <code>.csig</code> generado por Notary en AutoFirma para comprobar que es reconocido de forma idéntica.</p>
+        </article>
+
+        <article class="card help-card">
+          <h3>Descargar Test CA local</h3>
+          <p>Para verificar firmas de prueba fuera de Notary sin advertencias de emisor desconocido, puedes descargar el certificado raíz de desarrollo:</p>
+          <a href="/api/download/test-ca" class="btn btn-outline btn-sm">Descargar test_ca.crt</a>
+        </article>
+      </div>
+    </section>
+  </main>
+
+  <footer class="app-footer">
+    <div class="container footer-inner">
+      <p>Notary — Proyecto de Firma Electrónica con DNIe y Sellos de Tiempo RFC 3161.</p>
+      <p class="text-muted">Uso educativo y de desarrollo. Para trámites oficiales utilice AutoFirma.</p>
+    </div>
+  </footer>
+
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <script src="/static/js/app.js"></script>
+</body>
+</html>

@@ -138,6 +138,28 @@ def build_parser() -> argparse.ArgumentParser:
         help="Instante de evaluación, en formato ISO 8601 y zona horaria UTC.",
     )
 
+    # Command: web
+    parser_web = subparsers.add_parser(
+        "web",
+        help="Inicia la interfaz gráfica web de Notary en el navegador.",
+    )
+    parser_web.add_argument(
+        "--host",
+        default="127.0.0.1",
+        help="Dirección IP de escucha del servidor web (por defecto: 127.0.0.1).",
+    )
+    parser_web.add_argument(
+        "--port",
+        type=int,
+        default=5000,
+        help="Puerto TCP del servidor (por defecto: 5000).",
+    )
+    parser_web.add_argument(
+        "--no-browser",
+        action="store_true",
+        help="No abrir automáticamente el navegador.",
+    )
+
     return parser
 
 
@@ -191,6 +213,13 @@ def main(args: Optional[List[str]] = None) -> int:
             content=parsed_args.content,
             trust=parsed_args.trust,
             at=parsed_args.at,
+        )
+    elif parsed_args.command == "web":
+        from notary.web.app import run_web
+        return run_web(
+            host=parsed_args.host,
+            port=parsed_args.port,
+            open_browser=not parsed_args.no_browser,
         )
 
     return 0
