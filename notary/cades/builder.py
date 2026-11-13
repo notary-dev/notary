@@ -7,6 +7,7 @@ from typing import Callable, List, Optional
 from asn1crypto import cms, core, tsp
 
 from notary.cades import ltv as _ltv  # noqa: F401  (registra los atributos CAdES-LT al importar)
+from notary.i18n import t
 from notary.signer.base import Signer
 
 
@@ -52,7 +53,7 @@ def _build_signer_info(
     # CMS firma SignedAttrs codificado como SET OF (0x31), no como [0] (0xa0).
     signed_attributes_der = signed_attributes.dump(force=True)
     if not signed_attributes_der.startswith(b"\x31"):
-        raise ValueError("Los atributos firmados no tienen la codificación DER SET OF esperada.")
+        raise ValueError(t("Los atributos firmados no tienen la codificación DER SET OF esperada."))
     signature_digest = sha256(signed_attributes_der).digest()
     signature = signer.sign_hash(signature_digest)
 
@@ -106,7 +107,7 @@ def build_cades_bes(
     declarada en ``/M`` del diccionario de firma, no dentro del CMS.
     """
     if ltv_provider is not None and timestamper is None:
-        raise ValueError("la evidencia LTV exige un sello de tiempo previo (CAdES-T)")
+        raise ValueError(t("la evidencia LTV exige un sello de tiempo previo (CAdES-T)"))
     certificate = signer.get_certificate()
     signer_info = _build_signer_info(
         content, signer, timestamper, ltv_provider, include_signing_time
@@ -146,12 +147,12 @@ def add_parallel_signature(
     firmas anteriores se conservan byte a byte, así que siguen verificando.
     """
     if ltv_provider is not None and timestamper is None:
-        raise ValueError("la evidencia LTV exige un sello de tiempo previo (CAdES-T)")
+        raise ValueError(t("la evidencia LTV exige un sello de tiempo previo (CAdES-T)"))
     content_info = cms.ContentInfo.load(proof_bytes)
     signed_data = content_info["content"]
     attached = signed_data["encap_content_info"]["content"].native
     if attached is not None and attached != content:
-        raise ValueError("el documento indicado no coincide con el contenido adjunto en la firma")
+        raise ValueError(t("el documento indicado no coincide con el contenido adjunto en la firma"))
 
     certificate = signer.get_certificate()
     already_present = any(
@@ -159,7 +160,7 @@ def add_parallel_signature(
         for choice in signed_data["certificates"]
     )
     if already_present:
-        raise ValueError("ese certificado ya ha firmado este archivo")
+        raise ValueError(t("ese certificado ya ha firmado este archivo"))
 
     signer_info = _build_signer_info(content, signer, timestamper, ltv_provider)
     signed_data["signer_infos"].append(signer_info)

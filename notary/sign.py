@@ -11,6 +11,7 @@ from cryptography.exceptions import InvalidSignature
 
 from notary.cades.builder import add_parallel_signature, build_cades_bes
 from notary.evidence import collect_ltv_attributes
+from notary.i18n import t
 from notary.pades import sign_pdf
 from notary.signer.pkcs11_signer import PKCS11Signer
 from notary.signer.software_signer import SoftwareSigner
@@ -46,27 +47,29 @@ def run_sign(
 ) -> int:
     """Firma ``file``. Devuelve 0 si se ha escrito la prueba y distinto de 0 si no."""
     if no_timestamp and tsa_urls:
-        print("[!] --no-timestamp y --tsa son incompatibles.", file=sys.stderr)
+        print(t("[!] --no-timestamp y --tsa son incompatibles."), file=sys.stderr)
         return 2
     if bool(key) != bool(cert):
-        print("[!] --key y --cert deben indicarse juntos.", file=sys.stderr)
+        print(t("[!] --key y --cert deben indicarse juntos."), file=sys.stderr)
         return 2
     if fmt == "pades" and (ltv or base_proof):
         print(
-            "[!] --format pades no admite --ltv ni cosign: para añadir otro firmante, "
-            "firma de nuevo el PDF ya firmado.",
+            t(
+                "[!] --format pades no admite --ltv ni cosign: para añadir otro firmante, "
+                "firma de nuevo el PDF ya firmado."
+            ),
             file=sys.stderr,
         )
         return 2
     if ltv and no_timestamp:
-        print("[!] --ltv exige sello de tiempo: es incompatible con --no-timestamp.", file=sys.stderr)
+        print(t("[!] --ltv exige sello de tiempo: es incompatible con --no-timestamp."), file=sys.stderr)
         return 2
     if chain and not ltv:
-        print("[!] --chain solo tiene sentido junto con --ltv.", file=sys.stderr)
+        print(t("[!] --chain solo tiene sentido junto con --ltv."), file=sys.stderr)
         return 2
     if key and module:
         print(
-            "[!] --module solo aplica a la firma con DNIe y no puede combinarse con --key/--cert.",
+            t("[!] --module solo aplica a la firma con DNIe y no puede combinarse con --key/--cert."),
             file=sys.stderr,
         )
         return 2
@@ -92,29 +95,44 @@ def run_sign(
                 kwargs["pin_provider"] = pin_provider
             signer = PKCS11Signer(module_path=module, **kwargs)
     except (OSError, ValueError, TypeError, RuntimeError, PyKCS11.PyKCS11Error) as error:
-        print(f"[!] No se puede preparar la firma: {error}", file=sys.stderr)
+        print(t("[!] No se puede preparar la firma: {error}", error=error), file=sys.stderr)
         return 1
 
-    print(f"[1] Documento ..................... {file} ({len(content)} bytes)")
-    print(f"[2] Formato ....................... {'PAdES' if fmt == 'pades' else 'CAdES ' + fmt}")
-    print(f"[3] Firmante ...................... {signer.get_certificate().subject.human_friendly}")
+    print(t("[1] Documento ..................... {file} ({size} bytes)", file=file, size=len(content)))
+    print(
+        t(
+            "[2] Formato ....................... {format}",
+            format="PAdES" if fmt == "pades" else "CAdES " + fmt,
+        )
+    )
+    print(
+        t(
+            "[3] Firmante ...................... {subject}",
+            subject=signer.get_certificate().subject.human_friendly,
+        )
+    )
 
     timestamper = None
     if no_timestamp:
-        print("[4] Sello de tiempo ............... OMITIDO (--no-timestamp)")
+        print(t("[4] Sello de tiempo ............... OMITIDO (--no-timestamp)"))
     else:
         urls = tsa_urls or DEFAULT_TSA_URLS
-        print("[4] Sello de tiempo ............... solicitando a la TSA")
+        print(t("[4] Sello de tiempo ............... solicitando a la TSA"))
 
         def timestamper(signature: bytes) -> bytes:
             token, url = request_timestamp(signature, urls)
-            print(f"      sellado por {url}")
+            print(t("      sellado por {url}", url=url))
             return token
 
     step = 5
     ltv_provider = None
     if ltv:
-        print(f"[{step}] Evidencia LTV ................. cadena y OCSP del firmante tras el sello")
+        print(
+            t(
+                "[{step}] Evidencia LTV ................. cadena y OCSP del firmante tras el sello",
+                step=step,
+            )
+        )
         step += 1
 
         def ltv_provider():
@@ -141,33 +159,40 @@ def run_sign(
                 content, signer, detached=detached, timestamper=timestamper, ltv_provider=ltv_provider
             )
     except TimestampError as error:
-        print(f"[!] No se ha podido obtener el sello de tiempo: {error}", file=sys.stderr)
-        print("[!] No se escribe ninguna firma sin sello.", file=sys.stderr)
+        print(t("[!] No se ha podido obtener el sello de tiempo: {error}", error=error), file=sys.stderr)
+        print(t("[!] No se escribe ninguna firma sin sello."), file=sys.stderr)
         return 1
     except KeyboardInterrupt:
-        print("\n[!] Interrumpido por el usuario. No se escribe ninguna firma.", file=sys.stderr)
+        print("\n" + t("[!] Interrumpido por el usuario. No se escribe ninguna firma."), file=sys.stderr)
         return 130
     except (RuntimeError, ValueError, PyKCS11.PyKCS11Error, InvalidSignature, PyPdfError) as error:
-        print(f"[!] Error durante la firma: {error!r}", file=sys.stderr)
+        print(t("[!] Error durante la firma: {error}", error=repr(error)), file=sys.stderr)
         return 1
 
     try:
         out_path.write_bytes(proof)
     except OSError as error:
-        print(f"[!] No se puede escribir {out_path}: {error}", file=sys.stderr)
+        print(t("[!] No se puede escribir {path}: {error}", path=out_path, error=error), file=sys.stderr)
         return 1
     if no_timestamp:
-        result = "PAdES-B-B (sin sello de tiempo)" if fmt == "pades" else "CAdES-BES (sin sello de tiempo)"
-        print(f"[{step}] Resultado ..................... {result}")
-        declared = "la fecha /M del PDF" if fmt == "pades" else "signingTime"
+        result = (
+            t("PAdES-B-B (sin sello de tiempo)")
+            if fmt == "pades"
+            else t("CAdES-BES (sin sello de tiempo)")
+        )
+        print(t("[{step}] Resultado ..................... {result}", step=step, result=result))
+        declared = t("la fecha /M del PDF") if fmt == "pades" else "signingTime"
         print(
-            f"[!] AVISO: la única hora de este fichero es {declared}, una "
-            "declaración del firmante. No es una prueba de cuándo se firmó."
+            t(
+                "[!] AVISO: la única hora de este fichero es {declared}, una "
+                "declaración del firmante. No es una prueba de cuándo se firmó.",
+                declared=declared,
+            )
         )
     else:
-        level = "CAdES-LT (sello + evidencia incrustada)" if ltv else "CAdES-T"
+        level = t("CAdES-LT (sello + evidencia incrustada)") if ltv else "CAdES-T"
         if fmt == "pades":
-            level = "PAdES-B-T (CAdES-T dentro del PDF)"
-        print(f"[{step}] Resultado ..................... {level}")
-    print(f"[{step + 1}] Escrito ....................... {out_path}")
+            level = t("PAdES-B-T (CAdES-T dentro del PDF)")
+        print(t("[{step}] Resultado ..................... {result}", step=step, result=level))
+    print(t("[{step}] Escrito ....................... {path}", step=step + 1, path=out_path))
     return 0

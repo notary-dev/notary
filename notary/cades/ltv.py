@@ -10,6 +10,8 @@ from typing import List, Tuple
 
 from asn1crypto import cms, core, ocsp as asn1_ocsp, x509 as asn1_x509
 
+from notary.i18n import t
+
 CERT_VALUES_OID = "1.2.840.113549.1.9.16.2.23"
 REVOCATION_VALUES_OID = "1.2.840.113549.1.9.16.2.24"
 
@@ -59,7 +61,7 @@ def _basic_response(response_der: bytes) -> asn1_ocsp.BasicOCSPResponse:
     """Extrae la ``BasicOCSPResponse`` de una ``OCSPResponse`` completa."""
     response = asn1_ocsp.OCSPResponse.load(response_der)
     if response["response_status"].native != "successful":
-        raise ValueError("la respuesta OCSP no es 'successful'")
+        raise ValueError(t("la respuesta OCSP no es 'successful'"))
     return response["response_bytes"]["response"].parsed
 
 

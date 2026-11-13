@@ -8,6 +8,7 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import padding, rsa
 from cryptography.hazmat.primitives.asymmetric.utils import Prehashed
 
+from notary.i18n import t
 from notary.signer.base import Signer
 
 
@@ -24,7 +25,7 @@ class SoftwareSigner(Signer):
             password=None,
         )
         if not isinstance(self._private_key, rsa.RSAPrivateKey):
-            raise TypeError("La clave privada debe ser RSA.")
+            raise TypeError(t("La clave privada debe ser RSA."))
 
         crypto_certificate = crypto_x509.load_pem_x509_certificate(cert_data)
         self._certificate = asn1_x509.Certificate.load(
@@ -40,7 +41,7 @@ class SoftwareSigner(Signer):
             serialization.PublicFormat.SubjectPublicKeyInfo,
         )
         if key_public_bytes != cert_public_bytes:
-            raise ValueError("La clave privada y el certificado no corresponden.")
+            raise ValueError(t("La clave privada y el certificado no corresponden."))
 
     def get_certificate(self) -> asn1_x509.Certificate:
         """Return the signer's certificate as an asn1crypto object."""
@@ -49,7 +50,7 @@ class SoftwareSigner(Signer):
     def sign_hash(self, digest: bytes) -> bytes:
         """Sign a precomputed SHA-256 digest with RSA PKCS#1 v1.5."""
         if len(digest) != 32:
-            raise ValueError("El resumen SHA-256 debe tener exactamente 32 bytes.")
+            raise ValueError(t("El resumen SHA-256 debe tener exactamente 32 bytes."))
 
         return self._private_key.sign(
             digest,

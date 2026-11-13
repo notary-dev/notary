@@ -6,6 +6,7 @@ import requests
 from asn1crypto import cms, pem, x509 as asn1_x509
 
 from notary.cades.ltv import build_ltv_attributes
+from notary.i18n import t
 from notary.ocsp import OcspIndeterminate, OcspInvalid, fetch_ocsp_response
 
 _MAX_CHAIN_LENGTH = 6
@@ -75,8 +76,11 @@ def build_issuer_chain(
             break
         if issuer is None:
             raise RuntimeError(
-                f"no se encuentra el emisor de '{current.subject.human_friendly}': "
-                "indica sus certificados con --chain o comprueba la AIA del certificado"
+                t(
+                    "no se encuentra el emisor de '{subject}': "
+                    "indica sus certificados con --chain o comprueba la AIA del certificado",
+                    subject=current.subject.human_friendly,
+                )
             )
         chain.append(issuer)
         current = issuer
@@ -96,9 +100,11 @@ def collect_ltv_attributes(
     """
     chain = build_issuer_chain(signer_cert, extra_certs, get=get)
     if not chain:
-        raise RuntimeError("el certificado del firmante es autofirmado: no hay nada que validar")
+        raise RuntimeError(t("el certificado del firmante es autofirmado: no hay nada que validar"))
     try:
         ocsp_der = fetch_ocsp_response(signer_cert, chain[0], post=post)
     except (OcspIndeterminate, OcspInvalid) as error:
-        raise RuntimeError(f"no se ha podido obtener una respuesta OCSP válida: {error}") from error
+        raise RuntimeError(
+            t("no se ha podido obtener una respuesta OCSP válida: {error}", error=error)
+        ) from error
     return build_ltv_attributes(chain, ocsp_der)

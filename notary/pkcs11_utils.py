@@ -3,6 +3,7 @@
 import os
 from typing import List, Optional, Tuple
 import PyKCS11
+from notary.i18n import t
 from PyKCS11.LowLevel import (
     CKF_TOKEN_INITIALIZED,
     CKF_USER_PIN_INITIALIZED,
@@ -46,15 +47,17 @@ def find_pkcs11_module(custom_path: Optional[str] = None) -> str:
     if custom_path:
         if not os.path.exists(custom_path):
             raise FileNotFoundError(
-                f"No se ha encontrado un módulo PKCS#11 en la ruta indicada: {custom_path}"
+                t("No se ha encontrado un módulo PKCS#11 en la ruta indicada: {path}", path=custom_path)
             )
         return custom_path
 
     existing_modules = [p for p in DEFAULT_PKCS11_PATHS if os.path.exists(p)]
     if not existing_modules:
         raise FileNotFoundError(
-            "No se han encontrado módulos PKCS#11 en las rutas habituales.\n"
-            "Instala OpenSC o DNIe Remote, o indica la ruta del módulo con --module <ruta>."
+            t(
+                "No se han encontrado módulos PKCS#11 en las rutas habituales.\n"
+                "Instala OpenSC o DNIe Remote, o indica la ruta del módulo con --module <ruta>."
+            )
         )
 
     # Si solo hay un módulo instalado en el sistema, devolverlo directamente para
@@ -74,9 +77,11 @@ def find_pkcs11_module(custom_path: Optional[str] = None) -> str:
             continue
 
     raise FileNotFoundError(
-        "Se han encontrado módulos PKCS#11, pero ninguno detecta un token presente.\n"
-        "Conecta el DNIe o inicia DNIe Remote y vuelve a intentarlo. Si el módulo "
-        "está instalado en otra ruta, indícala con --module <ruta>."
+        t(
+            "Se han encontrado módulos PKCS#11, pero ninguno detecta un token presente.\n"
+            "Conecta el DNIe o inicia DNIe Remote y vuelve a intentarlo. Si el módulo "
+            "está instalado en otra ruta, indícala con --module <ruta>."
+        )
     )
 
 

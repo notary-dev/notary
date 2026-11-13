@@ -14,6 +14,8 @@ from cryptography.hazmat.primitives.asymmetric import ec, padding, rsa
 from cryptography.x509 import ocsp
 from cryptography.x509.oid import ExtendedKeyUsageOID
 
+from notary.i18n import t
+
 _OCSP_REQUEST_TYPE = "application/ocsp-request"
 _OCSP_RESPONSE_TYPE = "application/ocsp-response"
 
@@ -68,13 +70,13 @@ def _verify_raw_signature(
 ) -> None:
     """Verifica una firma X.509/OCSP sobre ``data`` con ``public_key``."""
     if hash_alg is None:
-        raise OcspInvalid("algoritmo de hash no especificado en la firma OCSP")
+        raise OcspInvalid(t("algoritmo de hash no especificado en la firma OCSP"))
     if isinstance(public_key, rsa.RSAPublicKey):
         public_key.verify(signature, data, padding.PKCS1v15(), hash_alg)
     elif isinstance(public_key, ec.EllipticCurvePublicKey):
         public_key.verify(signature, data, ec.ECDSA(hash_alg))
     else:
-        raise OcspInvalid("tipo de clave pública del responder OCSP no soportado")
+        raise OcspInvalid(t("tipo de clave pública del responder OCSP no soportado"))
 
 
 def _verify_ocsp_responder_signature(
@@ -106,17 +108,17 @@ def _verify_ocsp_responder_signature(
             ).value
             if ExtendedKeyUsageOID.OCSP_SIGNING not in eku:
                 raise OcspInvalid(
-                    "el certificado del responder OCSP delegado no tiene EKU id-kp-OCSPSigning"
+                    t("el certificado del responder OCSP delegado no tiene EKU id-kp-OCSPSigning")
                 )
         except crypto_x509.ExtensionNotFound:
             raise OcspInvalid(
-                "el certificado del responder OCSP delegado no incluye ExtendedKeyUsage"
+                t("el certificado del responder OCSP delegado no incluye ExtendedKeyUsage")
             )
         except ValueError as error:
             # Algunos servidores (FreeTSA) mandan un responder con extensiones que
             # la biblioteca no sabe leer: no se puede validar, pero tampoco es un ataque.
             raise OcspIndeterminate(
-                f"no se puede leer el certificado del responder OCSP delegado ({error})"
+                t("no se puede leer el certificado del responder OCSP delegado ({error})", error=error)
             )
         try:
             _verify_raw_signature(
@@ -127,13 +129,13 @@ def _verify_ocsp_responder_signature(
             )
             return
         except InvalidSignature:
-            raise OcspInvalid("la firma de la respuesta OCSP delegada no es válida")
+            raise OcspInvalid(t("la firma de la respuesta OCSP delegada no es válida"))
 
     if not resp.certificates:
         raise OcspInvalid(
-            "la firma de la respuesta OCSP no coincide con el emisor y no incluye certificado delegado"
+            t("la firma de la respuesta OCSP no coincide con el emisor y no incluye certificado delegado")
         )
-    raise OcspInvalid("ningún certificado en la respuesta OCSP valida su firma")
+    raise OcspInvalid(t("ningún certificado en la respuesta OCSP valida su firma"))
 
 
 def _check_nonce(resp: ocsp.OCSPResponse, expected_nonce: Optional[bytes]) -> None:
@@ -145,7 +147,7 @@ def _check_nonce(resp: ocsp.OCSPResponse, expected_nonce: Optional[bytes]) -> No
     except crypto_x509.ExtensionNotFound:
         return
     if received != expected_nonce:
-        raise OcspInvalid("el nonce de la respuesta OCSP no coincide con el de la petición")
+        raise OcspInvalid(t("el nonce de la respuesta OCSP no coincide con el de la petición"))
 
 
 def _check_freshness(resp: ocsp.OCSPResponse, now: datetime) -> None:
@@ -154,17 +156,20 @@ def _check_freshness(resp: ocsp.OCSPResponse, now: datetime) -> None:
     next_update = resp.next_update_utc
     if this_update > now + _CLOCK_SKEW:
         raise OcspIndeterminate(
-            f"la respuesta OCSP es del futuro (thisUpdate {this_update.isoformat()})"
+            t("la respuesta OCSP es del futuro (thisUpdate {time})", time=this_update.isoformat())
         )
     if next_update is not None:
         if now > next_update + _CLOCK_SKEW:
             raise OcspIndeterminate(
-                f"la respuesta OCSP está caducada (nextUpdate {next_update.isoformat()}): "
-                "podría ser una respuesta antigua repetida"
+                t(
+                    "la respuesta OCSP está caducada (nextUpdate {time}): "
+                    "podría ser una respuesta antigua repetida",
+                    time=next_update.isoformat(),
+                )
             )
     elif now - this_update > _MAX_AGE_WITHOUT_NEXT_UPDATE:
         raise OcspIndeterminate(
-            "la respuesta OCSP no indica nextUpdate y tiene más de 24 horas"
+            t("la respuesta OCSP no indica nextUpdate y tiene más de 24 horas")
         )
 
 
@@ -187,11 +192,11 @@ def verify_ocsp_response(
     try:
         resp = ocsp.load_der_ocsp_response(response_der)
     except Exception as error:
-        raise OcspIndeterminate(f"respuesta OCSP mal formada ({error})")
+        raise OcspIndeterminate(t("respuesta OCSP mal formada ({error})", error=error))
 
     if resp.response_status != ocsp.OCSPResponseStatus.SUCCESSFUL:
         raise OcspIndeterminate(
-            f"el servidor OCSP devolvió estado {resp.response_status.name}"
+            t("el servidor OCSP devolvió estado {status}", status=resp.response_status.name)
         )
 
     crypto_signer = crypto_x509.load_der_x509_certificate(signer_cert.dump())
@@ -199,13 +204,15 @@ def verify_ocsp_response(
 
     if resp.serial_number != crypto_signer.serial_number:
         raise OcspInvalid(
-            "el número de serie de la respuesta OCSP no coincide con el del certificado"
+            t("el número de serie de la respuesta OCSP no coincide con el del certificado")
         )
 
     alg_name = resp.hash_algorithm.name.lower()
     hash_fn = _HASH_BY_NAME.get(alg_name)
     if hash_fn is None:
-        raise OcspIndeterminate(f"algoritmo de hash en CertID OCSP no soportado ({alg_name})")
+        raise OcspIndeterminate(
+            t("algoritmo de hash en CertID OCSP no soportado ({algorithm})", algorithm=alg_name)
+        )
 
     expected_name_hash = hash_fn(issuer_cert.subject.dump()).digest()
     issuer_pubkey_bytes = issuer_cert["tbs_certificate"]["subject_public_key_info"][
@@ -217,7 +224,9 @@ def verify_ocsp_response(
     expected_key_hash = hash_fn(issuer_pubkey_bytes).digest()
 
     if resp.issuer_name_hash != expected_name_hash or resp.issuer_key_hash != expected_key_hash:
-        raise OcspInvalid("el CertID de la respuesta OCSP no corresponde al emisor del certificado")
+        raise OcspInvalid(
+            t("el CertID de la respuesta OCSP no corresponde al emisor del certificado")
+        )
 
     _verify_ocsp_responder_signature(resp, crypto_issuer)
     _check_nonce(resp, expected_nonce)
@@ -228,16 +237,20 @@ def verify_ocsp_response(
     if status == ocsp.OCSPCertStatus.GOOD:
         return "GOOD"
     if status == ocsp.OCSPCertStatus.UNKNOWN:
-        raise OcspIndeterminate("el servidor OCSP informa de estado UNKNOWN para el certificado")
+        raise OcspIndeterminate(
+            t("el servidor OCSP informa de estado UNKNOWN para el certificado")
+        )
     if status == ocsp.OCSPCertStatus.REVOKED:
         rev_time = resp.revocation_time_utc
-        rev_str = rev_time.strftime("%Y-%m-%d %H:%M:%S UTC") if rev_time else "desconocida"
+        rev_str = rev_time.strftime("%Y-%m-%d %H:%M:%S UTC") if rev_time else t("desconocida")
         if eval_time is not None and rev_time is not None and rev_time > eval_time:
             # Revocado después de la hora de evaluación (TSA o --at): la firma ya existía.
             return "GOOD"
-        raise OcspInvalid(f"el certificado está REVOCADO (fecha de revocación: {rev_str})")
+        raise OcspInvalid(
+            t("el certificado está REVOCADO (fecha de revocación: {date})", date=rev_str)
+        )
 
-    raise OcspIndeterminate(f"estado de certificado OCSP desconocido ({status})")
+    raise OcspIndeterminate(t("estado de certificado OCSP desconocido ({status})", status=status))
 
 
 def _query_ocsp(
@@ -284,7 +297,7 @@ def _query_ocsp(
             failures.append(f"{url}: {error}")
 
     raise OcspIndeterminate(
-        "no se pudo verificar el estado OCSP: " + "; ".join(failures)
+        t("no se pudo verificar el estado OCSP: ") + "; ".join(failures)
     )
 
 
@@ -297,7 +310,7 @@ def fetch_ocsp_response(
     """Obtiene y valida una respuesta OCSP ``good`` para incrustarla en la firma (LTV)."""
     result = _query_ocsp(signer_cert, issuer_cert, None, post, timeout)
     if result is None:
-        raise OcspIndeterminate("el certificado no declara ninguna URL OCSP en su AIA")
+        raise OcspIndeterminate(t("el certificado no declara ninguna URL OCSP en su AIA"))
     return result[2]
 
 
