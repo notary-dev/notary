@@ -57,15 +57,17 @@ notary cosign <proof.csig> <file> [--tsa URL ...] [--out FILE] [--module PATH] [
 ```
 `sign` and `cosign` also accept `--ltv [--chain CERT ...]` (see below).
 
-### 0. Interfaz web gráfica (`notary web`)
-Inicia una aplicación web ligera, moderna y fácil de usar en el navegador local (`http://127.0.0.1:5000`):
+Messages are in English by default. Use `--lang es` or `NOTARY_LANG=es` for Spanish.
+
+### 0. Web interface (`notary web`)
+Starts a lightweight, modern and easy-to-use web application in your local browser (`http://127.0.0.1:5000`):
 ```bash
 notary web
 ```
-- **Verificación interactiva:** arrastra tu archivo `.csig` o PDF y obtén al instante el veredicto desglosado (integridad del documento, firma matemática, cadena X.509, sello de tiempo RFC 3161 y estado OCSP / LTV).
-- **Firma sencilla:** firma con DNIe físico, con tus propios certificados PEM o con certificados de prueba de desarrollo con un solo clic.
-- **Co-firma y diagnóstico:** añade firmas paralelas y comprueba el estado de tus lectores PKCS#11 y el contador de seguridad del PIN Guard.
-- **Diseño moderno:** tema claro y oscuro automático, drag & drop, completamente autocontenido (sin dependencias externas ni conexión a CDNs).
+- **Interactive verification:** drag your `.csig` or PDF file and instantly get a broken-down verdict (document integrity, mathematical signature, X.509 chain, RFC 3161 timestamp and OCSP / LTV status).
+- **Simple signing:** sign with a physical DNIe, with your own PEM certificates or with development test certificates in one click.
+- **Co-signing and diagnostics:** add parallel signatures and check the state of your PKCS#11 readers and the PIN Guard safety counter.
+- **Modern design:** automatic light and dark theme, drag & drop, fully self-contained (no external dependencies or CDN connections).
 
 ### 1. Card diagnostics (`notary info`)
 - Lists PKCS#11 readers and slots, shows the PIN security flags (`USER_PIN_FINAL_TRY`, `USER_PIN_LOCKED`, etc.) and reads the card's public certificates in a session without login (**it never asks for the PIN**).

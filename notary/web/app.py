@@ -18,6 +18,7 @@ from flask import (
     send_file,
 )
 
+from notary.i18n import t
 from notary.web.services import (
     card_info_service,
     cosign_service,
@@ -71,11 +72,11 @@ def create_app() -> Flask:
     @app.route("/api/verify", methods=["POST"])
     def api_verify():
         if "proof_file" not in request.files:
-            return jsonify({"error": "No se ha proporcionado el archivo de firma (.csig o PDF)."}), 400
+            return jsonify({"error": t("No se ha proporcionado el archivo de firma (.csig o PDF).")}), 400
 
         proof_file = request.files["proof_file"]
         if not proof_file.filename:
-            return jsonify({"error": "Nombre de archivo de firma no válido."}), 400
+            return jsonify({"error": t("Nombre de archivo de firma no válido.")}), 400
 
         proof_bytes = proof_file.read()
 
@@ -113,11 +114,11 @@ def create_app() -> Flask:
     @app.route("/api/sign", methods=["POST"])
     def api_sign():
         if "document_file" not in request.files:
-            return jsonify({"error": "No se ha adjuntado el documento para firmar."}), 400
+            return jsonify({"error": t("No se ha adjuntado el documento para firmar.")}), 400
 
         doc_file = request.files["document_file"]
         if not doc_file.filename:
-            return jsonify({"error": "Nombre de documento no válido."}), 400
+            return jsonify({"error": t("Nombre de documento no válido.")}), 400
 
         file_bytes = doc_file.read()
         fmt = request.form.get("format", "detached")
@@ -133,18 +134,18 @@ def create_app() -> Flask:
             use_test_certs = True
         elif signer_type == "software":
             if "key_file" not in request.files or "cert_file" not in request.files:
-                return jsonify({"error": "Faltan la clave privada (.key) o el certificado (.crt)."}), 400
+                return jsonify({"error": t("Faltan la clave privada (.key) o el certificado (.crt).")}), 400
             kf = request.files["key_file"]
             cf = request.files["cert_file"]
             if not kf.filename or not cf.filename:
-                return jsonify({"error": "Ficheros de clave o certificado no válidos."}), 400
+                return jsonify({"error": t("Ficheros de clave o certificado no válidos.")}), 400
             key_bytes = kf.read()
             cert_bytes = cf.read()
         elif signer_type == "dnie":
             use_dnie = True
             pin = request.form.get("pin", "").strip() or None
         else:
-            return jsonify({"error": f"Tipo de firmante desconocido: {signer_type}"}), 400
+            return jsonify({"error": t("Tipo de firmante desconocido: {signer_type}", signer_type=signer_type)}), 400
 
         ts_type = request.form.get("timestamp_type", "default")
         no_timestamp = ts_type == "none"
@@ -189,19 +190,19 @@ def create_app() -> Flask:
         else:
             return jsonify({
                 "success": False,
-                "error": res.get("error", "Error generando la firma."),
+                "error": res.get("error", t("Error generando la firma.")),
                 "log": res.get("log", ""),
             }), 400
 
     @app.route("/api/cosign", methods=["POST"])
     def api_cosign():
         if "proof_file" not in request.files or "document_file" not in request.files:
-            return jsonify({"error": "Debes adjuntar la firma previa (.csig) y el documento original."}), 400
+            return jsonify({"error": t("Debes adjuntar la firma previa (.csig) y el documento original.")}), 400
 
         p_file = request.files["proof_file"]
         d_file = request.files["document_file"]
         if not p_file.filename or not d_file.filename:
-            return jsonify({"error": "Ficheros no válidos."}), 400
+            return jsonify({"error": t("Ficheros no válidos.")}), 400
 
         proof_bytes = p_file.read()
         file_bytes = d_file.read()
@@ -217,7 +218,7 @@ def create_app() -> Flask:
             use_test_certs = True
         elif signer_type == "software":
             if "key_file" not in request.files or "cert_file" not in request.files:
-                return jsonify({"error": "Faltan la clave privada (.key) o el certificado (.crt)."}), 400
+                return jsonify({"error": t("Faltan la clave privada (.key) o el certificado (.crt).")}), 400
             key_bytes = request.files["key_file"].read()
             cert_bytes = request.files["cert_file"].read()
         elif signer_type == "dnie":
@@ -267,7 +268,7 @@ def create_app() -> Flask:
         else:
             return jsonify({
                 "success": False,
-                "error": res.get("error", "Error generando la co-firma."),
+                "error": res.get("error", t("Error generando la co-firma.")),
                 "log": res.get("log", ""),
             }), 400
 
@@ -278,7 +279,7 @@ def create_app() -> Flask:
             item = DOWNLOAD_CACHE.get(token)
 
         if not item:
-            abort(404, description="El enlace de descarga no existe o ha caducado.")
+            abort(404, description=t("El enlace de descarga no existe o ha caducado."))
 
         filename, data, mime_type, _ = item
         return Response(
@@ -322,8 +323,8 @@ def run_web(host: str = "127.0.0.1", port: int = 5000, open_browser: bool = True
     app = create_app()
     url = f"http://{host}:{port}"
     print("=" * 70)
-    print(f" NOTARY WEB — Interfaz gráfica iniciada en {url}")
-    print(" Pulsa Ctrl+C para detener el servidor.")
+    print(t(" NOTARY WEB — Interfaz gráfica iniciada en {url}", url=url))
+    print(t(" Pulsa Ctrl+C para detener el servidor."))
     print("=" * 70)
 
     if open_browser:
@@ -337,10 +338,10 @@ def run_web(host: str = "127.0.0.1", port: int = 5000, open_browser: bool = True
         app.run(host=host, port=port, debug=False)
         return 0
     except (KeyboardInterrupt, SystemExit):
-        print("\nServidor detenido.")
+        print("\n" + t("Servidor detenido."))
         return 0
     except Exception as e:
-        print(f"\n[!] Error iniciando servidor web: {e}")
+        print("\n" + t("[!] Error iniciando servidor web: {error}", error=e))
         return 1
 
 

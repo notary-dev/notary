@@ -1,5 +1,5 @@
 /**
- * Notary — Lógica cliente interactiva, accesible y ligera.
+ * Notary — Interactive, accessible and lightweight client logic.
  */
 
 document.addEventListener("DOMContentLoaded", () => {
@@ -15,7 +15,7 @@ document.addEventListener("DOMContentLoaded", () => {
 });
 
 /* ==========================================================================
-   Gestión de Temas (Claro, Oscuro, Automático)
+   Theme handling (Light, Dark, Auto)
    ========================================================================== */
 function initTheme() {
   const themeBtns = document.querySelectorAll(".theme-btn");
@@ -47,7 +47,7 @@ function initTheme() {
 }
 
 /* ==========================================================================
-   Navegación por Pestañas
+   Tab navigation
    ========================================================================== */
 function initTabs() {
   const tabs = document.querySelectorAll(".nav-tab");
@@ -75,7 +75,7 @@ function initTabs() {
         targetPanel.classList.add("active");
         targetPanel.hidden = false;
 
-        // Si se abre la pestaña de DNIe, refrescar automáticamente
+        // If the DNIe tab is opened, refresh automatically
         if (targetPanelId === "panel-dnie") {
           loadDnieDiagnostics();
         }
@@ -98,7 +98,7 @@ function initDropzones() {
     const sizeEl = preview.querySelector(".file-size");
     const removeBtn = preview.querySelector(".dz-remove");
 
-    // Click en la zona abre el selector de archivo
+    // Clicking the zone opens the file picker
     dz.addEventListener("click", (e) => {
       if (e.target !== removeBtn && !removeBtn.contains(e.target)) {
         input.click();
@@ -180,7 +180,7 @@ function formatBytes(bytes, decimals = 1) {
 }
 
 /* ==========================================================================
-   Selector de Métodos de Firma (Test, Software, DNIe)
+   Signing method selector (Test, Software, DNIe)
    ========================================================================== */
 function initSignerTabs() {
   const groups = [
@@ -219,7 +219,7 @@ function initSignerTabs() {
 }
 
 /* ==========================================================================
-   Opciones Dinámicas de Formularios
+   Dynamic form options
    ========================================================================== */
 function initDynamicOptions() {
   // Opciones de TSA personalizada
@@ -243,7 +243,7 @@ function initDynamicOptions() {
     });
   }
 
-  // Cambio de formato a PAdES: validar extensión .pdf
+  // Switching to PAdES: validate the .pdf extension
   const formatRadios = document.querySelectorAll('input[name="format"]');
   const signDocInput = document.getElementById("sign-doc");
   formatRadios.forEach((r) => {
@@ -260,7 +260,7 @@ function initDynamicOptions() {
 }
 
 /* ==========================================================================
-   Formulario de Verificación
+   Verification form
    ========================================================================== */
 function initVerifyForm() {
   const form = document.getElementById("form-verify");
@@ -280,7 +280,7 @@ function initVerifyForm() {
   if (copyBtn && cliPre) {
     copyBtn.addEventListener("click", () => {
       navigator.clipboard.writeText(cliPre.textContent).then(() => {
-        showToast("Registro copiado al portapapeles", "success");
+        showToast("Log copied to the clipboard", "success");
       });
     });
   }
@@ -288,7 +288,7 @@ function initVerifyForm() {
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
 
-    setLoading(btn, true, "Verificando...");
+    setLoading(btn, true, "Verifying...");
     emptyState.classList.add("hidden");
     resultContent.classList.add("hidden");
 
@@ -302,7 +302,7 @@ function initVerifyForm() {
 
       const data = await res.json();
       if (!res.ok && !data.verdict) {
-        throw new Error(data.error || "Error al verificar la firma.");
+        throw new Error(data.error || "Error verifying the signature.");
       }
 
       renderVerificationResults(data);
@@ -310,7 +310,7 @@ function initVerifyForm() {
       showToast(err.message, "error");
       emptyState.classList.remove("hidden");
     } finally {
-      setLoading(btn, false, "Verificar firma");
+      setLoading(btn, false, "Verify signature");
     }
   });
 
@@ -322,14 +322,14 @@ function initVerifyForm() {
     verdictBadge.textContent = verdict;
 
     if (verdict === "VALID") {
-      verdictTitle.textContent = "Firma digital VÁLIDA";
-      verdictDesc.textContent = data.verdict_message || "Todos los controles criptográficos y temporales son correctos.";
+      verdictTitle.textContent = "VALID digital signature";
+      verdictDesc.textContent = data.verdict_message || "All cryptographic and temporal checks are correct.";
     } else if (verdict === "INDETERMINATE") {
-      verdictTitle.textContent = "Validez INDETERMINADA";
-      verdictDesc.textContent = data.verdict_message || "No se puede confirmar la validez (falta cadena de confianza o datos).";
+      verdictTitle.textContent = "INDETERMINATE validity";
+      verdictDesc.textContent = data.verdict_message || "The validity cannot be confirmed (missing chain of trust or data).";
     } else {
-      verdictTitle.textContent = "Firma INVÁLIDA";
-      verdictDesc.textContent = data.verdict_message || "La firma no supera los controles de integridad o de seguridad.";
+      verdictTitle.textContent = "INVALID signature";
+      verdictDesc.textContent = data.verdict_message || "The signature fails the integrity or security checks.";
     }
 
     // Renderizar firmantes
@@ -340,7 +340,7 @@ function initVerifyForm() {
         card.className = "signer-card";
         card.innerHTML = `
           <div class="signer-card-header">
-            <span class="signer-name">👤 ${escapeHtml(s.signer || "Firmante " + s.index)}</span>
+            <span class="signer-name">👤 ${escapeHtml(s.signer || "Signer " + s.index)}</span>
             <span class="badge ${s.status === "VALID" ? "badge-success" : s.status === "INDETERMINATE" ? "badge-warning" : "badge-danger"}">${s.status}</span>
           </div>
           <div class="check-grid">
@@ -354,15 +354,15 @@ function initVerifyForm() {
             </div>
             <div class="check-item ${s.math ? "check-success" : "check-warning"}">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg>
-              <div><span class="check-label">Criptografía:</span> <span class="check-val">${escapeHtml(s.math || "OK")}</span></div>
+              <div><span class="check-label">Cryptography:</span> <span class="check-val">${escapeHtml(s.math || "OK")}</span></div>
             </div>
             <div class="check-item ${s.chain && !s.chain.includes("NO") ? "check-success" : "check-warning"}">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg>
-              <div><span class="check-label">Cadena:</span> <span class="check-val">${escapeHtml(s.chain || "Cadena comprobada")}</span></div>
+              <div><span class="check-label">Chain:</span> <span class="check-val">${escapeHtml(s.chain || "Chain checked")}</span></div>
             </div>
             <div class="check-item ${s.timestamp && !s.timestamp.includes("NO") ? "check-success" : "check-warning"}">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg>
-              <div><span class="check-label">Sello RFC 3161:</span> <span class="check-val">${escapeHtml(s.timestamp || "No incluido")}</span></div>
+              <div><span class="check-label">RFC 3161 timestamp:</span> <span class="check-val">${escapeHtml(s.timestamp || "Not included")}</span></div>
             </div>
             <div class="check-item ${s.validity ? "check-success" : "check-warning"}">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg>
@@ -370,7 +370,7 @@ function initVerifyForm() {
             </div>
             <div class="check-item check-success">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg>
-              <div><span class="check-label">Estado OCSP:</span> <span class="check-val">${escapeHtml(s.ocsp || "No aplica")}</span></div>
+              <div><span class="check-label">OCSP status:</span> <span class="check-val">${escapeHtml(s.ocsp || "Not applicable")}</span></div>
             </div>
           </div>
         `;
@@ -378,13 +378,13 @@ function initVerifyForm() {
       });
     }
 
-    cliPre.textContent = data.raw_output || "(Sin salida de consola)";
+    cliPre.textContent = data.raw_output || "(No console output)";
     resultContent.classList.remove("hidden");
   }
 }
 
 /* ==========================================================================
-   Formulario de Firma
+   Signing form
    ========================================================================== */
 function initSignForm() {
   const form = document.getElementById("form-sign");
@@ -400,7 +400,7 @@ function initSignForm() {
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
 
-    setLoading(btn, true, "Firmando...");
+    setLoading(btn, true, "Signing...");
     emptyState.classList.add("hidden");
     resultContent.classList.add("hidden");
 
@@ -414,26 +414,26 @@ function initSignForm() {
 
       const data = await res.json();
       if (!res.ok || !data.success) {
-        throw new Error(data.error || "Error generando la firma.");
+        throw new Error(data.error || "Error creating the signature.");
       }
 
       downloadLink.href = `/api/download/${data.download_token}`;
       downloadLink.setAttribute("download", data.filename);
       filenameEl.textContent = `${data.filename} (${formatBytes(data.file_size)})`;
-      logPre.textContent = data.log || "(Sin salida)";
+      logPre.textContent = data.log || "(No output)";
       resultContent.classList.remove("hidden");
-      showToast("¡Documento firmado con éxito!", "success");
+      showToast("Document signed successfully!", "success");
     } catch (err) {
       showToast(err.message, "error");
       emptyState.classList.remove("hidden");
     } finally {
-      setLoading(btn, false, "Firmar documento");
+      setLoading(btn, false, "Sign document");
     }
   });
 }
 
 /* ==========================================================================
-   Formulario de Co-firma
+   Co-signing form
    ========================================================================== */
 function initCosignForm() {
   const form = document.getElementById("form-cosign");
@@ -449,7 +449,7 @@ function initCosignForm() {
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
 
-    setLoading(btn, true, "Añadiendo co-firma...");
+    setLoading(btn, true, "Adding co-signature...");
     emptyState.classList.add("hidden");
     resultContent.classList.add("hidden");
 
@@ -463,26 +463,26 @@ function initCosignForm() {
 
       const data = await res.json();
       if (!res.ok || !data.success) {
-        throw new Error(data.error || "Error al co-firmar.");
+        throw new Error(data.error || "Error co-signing.");
       }
 
       downloadLink.href = `/api/download/${data.download_token}`;
       downloadLink.setAttribute("download", data.filename);
       filenameEl.textContent = `${data.filename} (${formatBytes(data.file_size)})`;
-      logPre.textContent = data.log || "(Sin salida)";
+      logPre.textContent = data.log || "(No output)";
       resultContent.classList.remove("hidden");
-      showToast("¡Co-firma generada correctamente!", "success");
+      showToast("Co-signature created successfully!", "success");
     } catch (err) {
       showToast(err.message, "error");
       emptyState.classList.remove("hidden");
     } finally {
-      setLoading(btn, false, "Añadir co-firma");
+      setLoading(btn, false, "Add co-signature");
     }
   });
 }
 
 /* ==========================================================================
-   Diagnóstico DNIe y PIN Guard
+   DNIe diagnostics and PIN Guard
    ========================================================================== */
 function initDnieDiagnostics() {
   const refreshBtn = document.getElementById("btn-refresh-dnie");
@@ -504,21 +504,21 @@ function initDnieDiagnostics() {
           body: JSON.stringify({ action: "reset" }),
         });
         const data = await res.json();
-        showToast(data.message || "Contador reiniciado.", "success");
+        showToast(data.message || "Counter reset.", "success");
         loadDnieDiagnostics();
       } catch (err) {
-        showToast("Error al reiniciar contador", "error");
+        showToast("Error resetting the counter", "error");
       }
     });
   }
 
   if (setPinBtn) {
     setPinBtn.addEventListener("click", async () => {
-      const valStr = prompt("Introduce el número de fallos consumidos (0, 1, 2 o 3):", "0");
+      const valStr = prompt("Enter the number of failures used (0, 1, 2 or 3):", "0");
       if (valStr === null) return;
       const num = parseInt(valStr, 10);
       if (isNaN(num) || num < 0 || num > 3) {
-        showToast("Introduce un número entero entre 0 y 3", "error");
+        showToast("Enter a whole number between 0 and 3", "error");
         return;
       }
 
@@ -529,10 +529,10 @@ function initDnieDiagnostics() {
           body: JSON.stringify({ action: "set", value: num }),
         });
         const data = await res.json();
-        showToast(data.message || "Contador fijado.", "success");
+        showToast(data.message || "Counter set.", "success");
         loadDnieDiagnostics();
       } catch (err) {
-        showToast("Error al fijar contador", "error");
+        showToast("Error setting the counter", "error");
       }
     });
   }
@@ -550,27 +550,27 @@ async function loadDnieDiagnostics() {
   const certsContainer = document.getElementById("dnie-certs-container");
   const gaugeSummary = document.getElementById("pin-gauge-summary");
 
-  statusTitle.textContent = "Consultando lectores y tarjeta...";
-  statusDesc.textContent = "Comunicándose con el subsistema PKCS#11";
+  statusTitle.textContent = "Querying readers and card...";
+  statusDesc.textContent = "Talking to the PKCS#11 subsystem";
 
   try {
     const res = await fetch("/api/dnie/info");
     const data = await res.json();
 
-    moduleEl.textContent = data.module_path || "No detectado";
+    moduleEl.textContent = data.module_path || "Not detected";
     countEl.textContent = data.readers_count || 0;
 
     if (data.token_present && data.token_info) {
       statusCircle.className = "status-circle active";
-      statusTitle.textContent = "DNIe detectado y listo";
+      statusTitle.textContent = "DNIe detected and ready";
       statusDesc.textContent = `${data.token_info.label} (${data.token_info.model || "Smart Card"})`;
-      tokenPresentEl.textContent = "SÍ";
-      serialEl.textContent = data.token_info.serial || "Desconocido";
+      tokenPresentEl.textContent = "YES";
+      serialEl.textContent = data.token_info.serial || "Unknown";
       labelEl.textContent = data.token_info.label || "-";
     } else {
       statusCircle.className = "status-circle";
-      statusTitle.textContent = data.readers_count > 0 ? "Lector detectado, sin tarjeta insertada" : "Sin lectores detectados";
-      statusDesc.textContent = data.readers_count > 0 ? "Introduce el DNIe en la ranura o activa DNIe Remote" : "Conecta un lector USB o abre DNIe Remote";
+      statusTitle.textContent = data.readers_count > 0 ? "Reader detected, no card inserted" : "No readers detected";
+      statusDesc.textContent = data.readers_count > 0 ? "Insert the DNIe in the slot or activate DNIe Remote" : "Connect a USB reader or open DNIe Remote";
       tokenPresentEl.textContent = "NO";
       serialEl.textContent = "-";
       labelEl.textContent = "-";
@@ -589,11 +589,11 @@ async function loadDnieDiagnostics() {
 
     if (gaugeSummary) {
       if (failures >= 3) {
-        gaugeSummary.innerHTML = `<span style="color: var(--danger); font-weight: 700;">¡PIN Bloqueado! Acude a un PAD policial para desbloquearlo.</span>`;
+        gaugeSummary.innerHTML = `<span style="color: var(--danger); font-weight: 700;">PIN locked! Go to a DNIe Update Point (PAD) to unlock it.</span>`;
       } else if (failures >= maxAllowed) {
-        gaugeSummary.innerHTML = `Contador local: <strong style="color: var(--warning);">${failures} / ${maxAllowed}</strong> fallos. Notary rechaza pedir PIN por precaución.`;
+        gaugeSummary.innerHTML = `Local counter: <strong style="color: var(--warning);">${failures} / ${maxAllowed}</strong> failures. Notary refuses to ask for the PIN as a precaution.`;
       } else {
-        gaugeSummary.innerHTML = `Contador local: <strong>${failures} / ${maxAllowed}</strong> fallos permitidos. Estado seguro.`;
+        gaugeSummary.innerHTML = `Local counter: <strong>${failures} / ${maxAllowed}</strong> failures allowed. Safe state.`;
       }
     }
 
@@ -605,19 +605,19 @@ async function loadDnieDiagnostics() {
         item.className = "cert-item";
         item.innerHTML = `
           <div class="cert-role">${escapeHtml(c.role)}</div>
-          <div class="meta-row"><span class="meta-label">Titular:</span><span class="meta-val">${escapeHtml(c.subject)}</span></div>
-          <div class="meta-row"><span class="meta-label">Emisor:</span><span class="meta-val">${escapeHtml(c.issuer)}</span></div>
-          <div class="meta-row"><span class="meta-label">Validez:</span><span class="meta-val">${escapeHtml(c.not_before)} hasta ${escapeHtml(c.not_after)}</span></div>
-          <div class="meta-row"><span class="meta-label">Usos clave:</span><span class="meta-val">${escapeHtml(c.key_usages.join(", ") || "-")}</span></div>
+          <div class="meta-row"><span class="meta-label">Holder:</span><span class="meta-val">${escapeHtml(c.subject)}</span></div>
+          <div class="meta-row"><span class="meta-label">Issuer:</span><span class="meta-val">${escapeHtml(c.issuer)}</span></div>
+          <div class="meta-row"><span class="meta-label">Validity:</span><span class="meta-val">${escapeHtml(c.not_before)} to ${escapeHtml(c.not_after)}</span></div>
+          <div class="meta-row"><span class="meta-label">Key usage:</span><span class="meta-val">${escapeHtml(c.key_usages.join(", ") || "-")}</span></div>
         `;
         certsContainer.appendChild(item);
       });
     } else {
-      certsContainer.innerHTML = `<p class="text-muted">${data.token_present ? "No se leyeron certificados X.509 públicos." : "Inserta tu DNIe para inspeccionar los certificados públicos del chip."}</p>`;
+      certsContainer.innerHTML = `<p class="text-muted">${data.token_present ? "No public X.509 certificates were read." : "Insert your DNIe to inspect the public certificates on the chip."}</p>`;
     }
   } catch (err) {
     statusCircle.className = "status-circle error";
-    statusTitle.textContent = "Error al consultar estado";
+    statusTitle.textContent = "Error querying the status";
     statusDesc.textContent = err.message;
   }
 }
