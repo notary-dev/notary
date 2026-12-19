@@ -21,3 +21,7 @@ def _no_real_pkcs11_module(self, *args, **kwargs):
 # real y esperaría el PIN. Los tests que necesitan una tarjeta usan una sesión simulada
 # (``p11_factory``), que no pasa por esta carga.
 PyKCS11.PyKCS11Lib.load = _no_real_pkcs11_module
+
+# El resto de la suite comprueba los textos originales en español; tests/test_i18n.py
+# cubre el inglés (idioma por defecto) y el catálogo.
+os.environ["NOTARY_LANG"] = "es"

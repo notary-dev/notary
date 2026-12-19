@@ -23,6 +23,7 @@ from typing import Dict, Optional
 
 import PyKCS11
 
+from notary.i18n import t
 from notary.pkcs11_utils import find_pkcs11_module
 
 MAX_FAILED_BEFORE_REFUSAL = 2
@@ -59,12 +60,18 @@ class PinGuard:
             data = json.loads(self._path.read_text(encoding="utf-8"))
         except (OSError, ValueError) as error:
             raise RuntimeError(
-                f"no se puede leer el contador de PIN ({self._path}): {error}. "
-                "Por seguridad no se pide el PIN; si sabes cuántos intentos quedan, "
-                "usa 'notary pin-guard --set N' para reconstruirlo."
+                t(
+                    "no se puede leer el contador de PIN ({path}): {error}. "
+                    "Por seguridad no se pide el PIN; si sabes cuántos intentos quedan, "
+                    "usa 'notary pin-guard --set N' para reconstruirlo.",
+                    path=self._path,
+                    error=error,
+                )
             ) from error
         if not isinstance(data, dict):
-            raise RuntimeError(f"el contador de PIN ({self._path}) tiene un formato inesperado")
+            raise RuntimeError(
+                t("el contador de PIN ({path}) tiene un formato inesperado", path=self._path)
+            )
         return data
 
     def _save(self, data: Dict[str, dict]) -> None:
@@ -82,11 +89,15 @@ class PinGuard:
         if failed >= MAX_FAILED_BEFORE_REFUSAL:
             remaining = max(CARD_MAX_TRIES - failed, 0)
             raise RuntimeError(
-                f"Se han registrado {failed} PIN incorrectos seguidos con este DNIe: "
-                f"te quedan como mucho {remaining} intento(s) antes de bloquearlo. "
-                "notary no pide el PIN para no arriesgar el bloqueo. Comprueba el PIN "
-                "en un Punto de Actualización del DNIe (PAD). Si ya lo has cambiado o "
-                "sabes que el contador está completo, ejecuta 'notary pin-guard --reset'."
+                t(
+                    "Se han registrado {failed} PIN incorrectos seguidos con este DNIe: "
+                    "te quedan como mucho {remaining} intento(s) antes de bloquearlo. "
+                    "notary no pide el PIN para no arriesgar el bloqueo. Comprueba el PIN "
+                    "en un Punto de Actualización del DNIe (PAD). Si ya lo has cambiado o "
+                    "sabes que el contador está completo, ejecuta 'notary pin-guard --reset'.",
+                    failed=failed,
+                    remaining=remaining,
+                )
             )
 
     def set_failed(self, serial: str, failed: int) -> None:
@@ -117,17 +128,17 @@ def run_pin_guard(
     Solo lee el número de serie del token: no abre sesión ni pide el PIN.
     """
     if reset and set_failed is not None:
-        print("[!] --reset y --set son incompatibles.", file=sys.stderr)
+        print(t("[!] --reset y --set son incompatibles."), file=sys.stderr)
         return 2
     if set_failed is not None and not 0 <= set_failed <= CARD_MAX_TRIES:
-        print(f"[!] --set debe estar entre 0 y {CARD_MAX_TRIES}.", file=sys.stderr)
+        print(t("[!] --set debe estar entre 0 y {maximum}.", maximum=CARD_MAX_TRIES), file=sys.stderr)
         return 2
     try:
         p11 = PyKCS11.PyKCS11Lib()
         p11.load(find_pkcs11_module(module))
         slots = p11.getSlotList(tokenPresent=True)
         if not slots:
-            print("[!] No se ha detectado ningún DNIe.", file=sys.stderr)
+            print(t("[!] No se ha detectado ningún DNIe."), file=sys.stderr)
             return 1
         serial = str(p11.getTokenInfo(slots[0]).serialNumber).strip()
         guard = PinGuard()
@@ -140,10 +151,21 @@ def run_pin_guard(
         print(f"[!] {error}", file=sys.stderr)
         return 1
 
-    print(f"Fallos de PIN registrados por notary para este DNIe: {failed} de {CARD_MAX_TRIES}")
+    print(
+        t(
+            "Fallos de PIN registrados por notary para este DNIe: {failed} de {maximum}",
+            failed=failed,
+            maximum=CARD_MAX_TRIES,
+        )
+    )
     if failed >= MAX_FAILED_BEFORE_REFUSAL:
-        print("notary se niega a pedir el PIN hasta que lo compruebes en un PAD y reinicies el contador.")
+        print(t("notary se niega a pedir el PIN hasta que lo compruebes en un PAD y reinicies el contador."))
     else:
-        print(f"notary se niega a pedir el PIN a partir de {MAX_FAILED_BEFORE_REFUSAL} fallos seguidos.")
-    print("Aviso: solo cuenta los intentos hechos con notary, no los de otros programas.")
+        print(
+            t(
+                "notary se niega a pedir el PIN a partir de {limit} fallos seguidos.",
+                limit=MAX_FAILED_BEFORE_REFUSAL,
+            )
+        )
+    print(t("Aviso: solo cuenta los intentos hechos con notary, no los de otros programas."))
     return 0

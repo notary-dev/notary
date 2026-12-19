@@ -1094,3 +1094,56 @@ class VerifyTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SignerCertificateUsageTests(unittest.TestCase):
+    """The signer certificate must be an end-entity certificate that may sign."""
+
+    @staticmethod
+    def _cert(key_usage=None, ca=False):
+        from datetime import datetime, timedelta, timezone
+
+        from asn1crypto import x509 as asn1_x509
+        from cryptography import x509
+        from cryptography.hazmat.primitives import hashes, serialization
+        from cryptography.hazmat.primitives.asymmetric import ec
+        from cryptography.x509.oid import NameOID
+
+        key = ec.generate_private_key(ec.SECP256R1())
+        name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "t")])
+        now = datetime.now(timezone.utc)
+        builder = (
+            x509.CertificateBuilder()
+            .subject_name(name).issuer_name(name).public_key(key.public_key())
+            .serial_number(1).not_valid_before(now).not_valid_after(now + timedelta(days=1))
+            .add_extension(x509.BasicConstraints(ca=ca, path_length=None), critical=True)
+        )
+        if key_usage is not None:
+            flags = dict(
+                digital_signature=False, content_commitment=False, key_encipherment=False,
+                data_encipherment=False, key_agreement=False, key_cert_sign=False,
+                crl_sign=False, encipher_only=False, decipher_only=False,
+            )
+            flags.update(key_usage)
+            builder = builder.add_extension(x509.KeyUsage(**flags), critical=True)
+        cert = builder.sign(key, hashes.SHA256())
+        return asn1_x509.Certificate.load(cert.public_bytes(serialization.Encoding.DER))
+
+    def test_signing_certificates_are_accepted(self):
+        from notary.verify import _check_signer_usage
+
+        _check_signer_usage(self._cert())
+        _check_signer_usage(self._cert({"digital_signature": True}))
+        _check_signer_usage(self._cert({"content_commitment": True}))
+
+    def test_encryption_only_certificate_is_rejected(self):
+        from notary.verify import VerificationInvalid, _check_signer_usage
+
+        with self.assertRaises(VerificationInvalid):
+            _check_signer_usage(self._cert({"key_encipherment": True}))
+
+    def test_ca_certificate_is_rejected_as_signer(self):
+        from notary.verify import VerificationInvalid, _check_signer_usage
+
+        with self.assertRaises(VerificationInvalid):
+            _check_signer_usage(self._cert({"digital_signature": True, "key_cert_sign": True}, ca=True))

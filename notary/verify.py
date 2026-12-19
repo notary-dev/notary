@@ -14,6 +14,7 @@ from cryptography.hazmat.primitives.asymmetric import ec, padding, rsa
 from cryptography.x509 import ocsp as crypto_ocsp
 
 from notary.cades.ltv import extract_ltv_evidence
+from notary.i18n import t
 from notary.pades import extract_pdf_signatures
 from notary.ocsp import (
     OcspIndeterminate,
@@ -92,7 +93,10 @@ def parse_evaluation_time(at_str: str) -> datetime:
         dt = datetime.fromisoformat(cleaned)
     except ValueError as error:
         raise ValueError(
-            f"formato de fecha --at no válido ('{at_str}'); usa ISO 8601, p. ej. 2026-11-03T10:42:07Z"
+            t(
+                "formato de fecha --at no válido ('{value}'); usa ISO 8601, p. ej. 2026-11-03T10:42:07Z",
+                value=at_str,
+            )
         ) from error
     if dt.tzinfo is None:
         dt = dt.replace(tzinfo=timezone.utc)
@@ -109,7 +113,11 @@ def load_trust_certificates(paths: Optional[List[str]]) -> List[asn1_x509.Certif
             raw = Path(path_str).read_bytes()
         except OSError as error:
             raise VerificationIndeterminate(
-                f"no se puede leer el certificado de confianza '{path_str}' ({error})"
+                t(
+                    "no se puede leer el certificado de confianza '{path}' ({error})",
+                    path=path_str,
+                    error=error,
+                )
             )
         try:
             if pem.detect(raw):
@@ -124,11 +132,15 @@ def load_trust_certificates(paths: Optional[List[str]]) -> List[asn1_x509.Certif
                 trusted.append(cert)
         except Exception as error:
             raise VerificationIndeterminate(
-                f"el archivo --trust '{path_str}' no contiene un certificado válido ({error})"
+                t(
+                    "el archivo --trust '{path}' no contiene un certificado válido ({error})",
+                    path=path_str,
+                    error=error,
+                )
             )
     if not trusted:
         raise VerificationIndeterminate(
-            "los archivos indicados en --trust no contienen ningún certificado"
+            t("los archivos indicados en --trust no contienen ningún certificado")
         )
     return trusted
 
@@ -144,6 +156,17 @@ def _is_ca_certificate(cert: asn1_x509.Certificate) -> bool:
     return True
 
 
+def _check_signer_usage(cert: asn1_x509.Certificate) -> None:
+    """Rejects a signer certificate that is a CA or whose KeyUsage excludes signing."""
+    if _is_ca_certificate(cert):
+        raise VerificationInvalid(t("el certificado del firmante es de una CA, no de un usuario final"))
+    usage = cert.key_usage_value
+    if usage is not None and not {"digital_signature", "non_repudiation"} & set(usage.native):
+        raise VerificationInvalid(
+            t("el certificado del firmante no permite firmar (KeyUsage: {usage})", usage=", ".join(sorted(usage.native)))
+        )
+
+
 def _verify_cert_signature(
     child: asn1_x509.Certificate,
     issuer: asn1_x509.Certificate,
@@ -155,12 +178,19 @@ def _verify_cert_signature(
         crypto_child.verify_directly_issued_by(crypto_issuer)
     except InvalidSignature:
         raise VerificationInvalid(
-            f"la firma del certificado '{_cert_short_name(child)}' no es válida "
-            f"para su emisor '{_cert_short_name(issuer)}'"
+            t(
+                "la firma del certificado '{child}' no es válida para su emisor '{issuer}'",
+                child=_cert_short_name(child),
+                issuer=_cert_short_name(issuer),
+            )
         )
     except Exception as error:
         raise VerificationInvalid(
-            f"no se pudo verificar la firma del certificado '{_cert_short_name(child)}' ({error})"
+            t(
+                "no se pudo verificar la firma del certificado '{child}' ({error})",
+                child=_cert_short_name(child),
+                error=error,
+            )
         )
 
 
@@ -171,9 +201,13 @@ def verify_certificate_chain(
     role_label: str = "firmante",
 ) -> List[asn1_x509.Certificate]:
     """Construye y verifica la cadena X.509 desde ``leaf`` hasta un ancla en ``trust_certs``."""
+    role = t(role_label)
     if not trust_certs:
         raise VerificationIndeterminate(
-            f"no se ha configurado ningún certificado raíz con --trust para validar al {role_label}"
+            t(
+                "no se ha configurado ningún certificado raíz con --trust para validar al {role}",
+                role=role,
+            )
         )
 
     trust_by_der = {c.dump(): c for c in trust_certs}
@@ -192,8 +226,11 @@ def verify_certificate_chain(
         current = chain[-1]
         if current.issuer == current.subject:
             raise VerificationIndeterminate(
-                f"la cadena del {role_label} termina en '{_cert_short_name(current)}', "
-                "que no está incluido en --trust"
+                t(
+                    "la cadena del {role} termina en '{name}', que no está incluido en --trust",
+                    role=role,
+                    name=_cert_short_name(current),
+                )
             )
 
         candidates = [
@@ -203,14 +240,18 @@ def verify_certificate_chain(
         ]
         if not candidates:
             raise VerificationIndeterminate(
-                f"no se encuentra el certificado emisor de '{_cert_short_name(current)}' "
-                f"hasta un ancla de --trust (cadena del {role_label} incompleta o no confiable)"
+                t(
+                    "no se encuentra el certificado emisor de '{name}' "
+                    "hasta un ancla de --trust (cadena del {role} incompleta o no confiable)",
+                    name=_cert_short_name(current),
+                    role=role,
+                )
             )
 
         issuer = candidates[0]
         if not _is_ca_certificate(issuer):
             raise VerificationInvalid(
-                f"el emisor '{_cert_short_name(issuer)}' no tiene BasicConstraints CA=TRUE"
+                t("el emisor '{name}' no tiene BasicConstraints CA=TRUE", name=_cert_short_name(issuer))
             )
         _verify_cert_signature(current, issuer)
         chain.append(issuer)
@@ -226,7 +267,7 @@ def verify_certificate_chain(
             # no verifica, y daban INVALID sin ser un problema real.
             if not _is_ca_certificate(anchor):
                 raise VerificationInvalid(
-                    f"la raíz '{_cert_short_name(anchor)}' no tiene BasicConstraints CA=TRUE"
+                    t("la raíz '{name}' no tiene BasicConstraints CA=TRUE", name=_cert_short_name(anchor))
                 )
             break
         parent_candidates = [
@@ -239,7 +280,7 @@ def verify_certificate_chain(
         parent = parent_candidates[0]
         if not _is_ca_certificate(parent):
             raise VerificationInvalid(
-                f"el emisor '{_cert_short_name(parent)}' no tiene BasicConstraints CA=TRUE"
+                t("el emisor '{name}' no tiene BasicConstraints CA=TRUE", name=_cert_short_name(parent))
             )
         _verify_cert_signature(anchor, parent)
         chain.append(parent)
@@ -261,13 +302,25 @@ def verify_chain_validity_at(
         name = _cert_short_name(cert)
         if eval_time < not_before:
             raise VerificationInvalid(
-                f"el certificado ({role_label}) '{name}' aún no era válido en "
-                f"{eval_time.isoformat()} (válido desde {not_before.isoformat()})"
+                t(
+                    "el certificado ({role}) '{name}' aún no era válido en "
+                    "{time} (válido desde {start})",
+                    role=t(role_label),
+                    name=name,
+                    time=eval_time.isoformat(),
+                    start=not_before.isoformat(),
+                )
             )
         if eval_time > not_after:
             raise VerificationInvalid(
-                f"el certificado ({role_label}) '{name}' estaba caducado en "
-                f"{eval_time.isoformat()} (caducó el {not_after.isoformat()})"
+                t(
+                    "el certificado ({role}) '{name}' estaba caducado en "
+                    "{time} (caducó el {end})",
+                    role=t(role_label),
+                    name=name,
+                    time=eval_time.isoformat(),
+                    end=not_after.isoformat(),
+                )
             )
 
 
@@ -276,24 +329,27 @@ def _parse_signed_data(
 ) -> Tuple[cms.SignedData, cms.SignerInfo]:
     """Parsea el contenedor CMS ContentInfo y extrae SignedData y el SignerInfo indicado."""
     if not proof_bytes:
-        raise VerificationInvalid("el archivo de firma está vacío")
+        raise VerificationInvalid(t("el archivo de firma está vacío"))
     try:
         content_info = cms.ContentInfo.load(proof_bytes)
         if content_info["content_type"].native != "signed_data":
             raise VerificationInvalid(
-                f"contentType externo inesperado: {content_info['content_type'].native}"
+                t(
+                    "contentType externo inesperado: {content_type}",
+                    content_type=content_info["content_type"].native,
+                )
             )
         signed_data = content_info["content"]
         signer_infos = signed_data["signer_infos"]
         if len(signer_infos) == 0:
-            raise VerificationInvalid("el archivo CMS no contiene ningún SignerInfo")
+            raise VerificationInvalid(t("el archivo CMS no contiene ningún SignerInfo"))
         signer_info = signer_infos[signer_index]
         _ = signer_info["signature"].native
         return signed_data, signer_info
     except VerificationInvalid:
         raise
     except Exception as error:
-        raise VerificationInvalid(f"archivo .csig mal formado ({error})")
+        raise VerificationInvalid(t("archivo .csig mal formado ({error})", error=error))
 
 
 def count_signers(proof_bytes: bytes) -> int:
@@ -314,7 +370,10 @@ def _resolve_document(
     encap_info = signed_data["encap_content_info"]
     if encap_info["content_type"].native != "data":
         raise VerificationInvalid(
-            f"encapContentInfo no es id-data ({encap_info['content_type'].native})"
+            t(
+                "encapContentInfo no es id-data ({content_type})",
+                content_type=encap_info["content_type"].native,
+            )
         )
 
     encap_content = encap_info["content"].native
@@ -322,30 +381,30 @@ def _resolve_document(
 
     if content_bytes is not None:
         if not detached:
-            raise VerificationInvalid("la firma de un PDF debe ser detached")
+            raise VerificationInvalid(t("la firma de un PDF debe ser detached"))
         return True, content_bytes
 
     if detached:
         if not content_path:
             raise VerificationInvalid(
-                "la firma es detached y requiere indicar el archivo original con --content"
+                t("la firma es detached y requiere indicar el archivo original con --content")
             )
         try:
             return True, Path(content_path).read_bytes()
         except OSError as error:
-            raise VerificationInvalid(f"no se puede leer --content ({error})")
+            raise VerificationInvalid(t("no se puede leer --content ({error})", error=error))
 
     if not isinstance(encap_content, bytes):
-        raise VerificationInvalid("el contenido encapsulado en la firma attached no es válido")
+        raise VerificationInvalid(t("el contenido encapsulado en la firma attached no es válido"))
 
     if content_path is not None:
         try:
             external_bytes = Path(content_path).read_bytes()
         except OSError as error:
-            raise VerificationInvalid(f"no se puede leer --content ({error})")
+            raise VerificationInvalid(t("no se puede leer --content ({error})", error=error))
         if external_bytes != encap_content:
             raise VerificationInvalid(
-                "el archivo indicado en --content no coincide con el contenido adjunto en la firma"
+                t("el archivo indicado en --content no coincide con el contenido adjunto en la firma")
             )
 
     return False, encap_content
@@ -386,15 +445,15 @@ def _collect_signed_attributes(signer_info: cms.SignerInfo) -> Dict[str, cms.CMS
     """Recorre signed_attrs y comprueba que existen los atributos obligatorios."""
     signed_attrs = signer_info["signed_attrs"]
     if signed_attrs.native is None or len(signed_attrs) == 0:
-        raise VerificationInvalid("SignerInfo no contiene atributos firmados (signedAttrs)")
+        raise VerificationInvalid(t("SignerInfo no contiene atributos firmados (signedAttrs)"))
 
     attrs: Dict[str, cms.CMSAttribute] = {}
     for attr in signed_attrs:
         name = attr["type"].native
         if name in attrs:
-            raise VerificationInvalid(f"atributo firmado duplicado: {name}")
+            raise VerificationInvalid(t("atributo firmado duplicado: {name}", name=name))
         if len(attr["values"]) == 0:
-            raise VerificationInvalid(f"el atributo firmado {name} está vacío")
+            raise VerificationInvalid(t("el atributo firmado {name} está vacío", name=name))
         attrs[name] = attr
     return attrs
 
@@ -413,18 +472,18 @@ def _verify_signing_certificate_attr(
             sc_v2 = tsp.SigningCertificateV2.load(sc_v2.dump())
         certs = sc_v2["certs"]
         if len(certs) == 0:
-            raise VerificationInvalid("signingCertificateV2 no contiene ningún ESSCertIDv2")
+            raise VerificationInvalid(t("signingCertificateV2 no contiene ningún ESSCertIDv2"))
         ess_cert = certs[0]
         alg = ess_cert["hash_algorithm"]["algorithm"].native
         hash_fn = _HASH_FUNCTIONS.get(alg)
         if hash_fn is None:
             raise VerificationInvalid(
-                f"algoritmo de hash no soportado en signingCertificateV2: {alg}"
+                t("algoritmo de hash no soportado en signingCertificateV2: {algorithm}", algorithm=alg)
             )
         expected_hash = ess_cert["cert_hash"].native
         if hash_fn(cert_der).digest() != expected_hash:
             raise VerificationInvalid(
-                "el hash en signingCertificateV2 no coincide con el certificado del firmante"
+                t("el hash en signingCertificateV2 no coincide con el certificado del firmante")
             )
         return
 
@@ -432,17 +491,17 @@ def _verify_signing_certificate_attr(
         sc_v1 = attrs["signing_certificate"]["values"][0]
         certs = sc_v1["certs"]
         if len(certs) == 0:
-            raise VerificationInvalid("signingCertificate no contiene ningún ESSCertID")
+            raise VerificationInvalid(t("signingCertificate no contiene ningún ESSCertID"))
         expected_hash = certs[0]["cert_hash"].native
         if sha1(cert_der).digest() != expected_hash:
             raise VerificationInvalid(
-                "el hash en signingCertificate no coincide con el certificado del firmante"
+                t("el hash en signingCertificate no coincide con el certificado del firmante")
             )
         return
 
     if require_attribute:
         raise VerificationInvalid(
-            "falta el atributo firmado signingCertificateV2 (RFC 5035)"
+            t("falta el atributo firmado signingCertificateV2 (RFC 5035)")
         )
 
 
@@ -453,7 +512,7 @@ def _signed_attributes_set_of_der(signed_attrs: cms.CMSAttributes) -> bytes:
         return b"\x31" + raw[1:]
     dumped = signed_attrs.dump(force=True)
     if not dumped.startswith(b"\x31"):
-        raise VerificationInvalid("no se pudo codificar signedAttrs como SET OF (0x31)")
+        raise VerificationInvalid(t("no se pudo codificar signedAttrs como SET OF (0x31)"))
     return dumped
 
 
@@ -465,7 +524,9 @@ def _verify_mathematical_signature(
     """Verifica criptográficamente SignerInfo.signature sobre SET OF de signed_attrs."""
     hash_cls = _CRYPTO_HASHES.get(digest_alg)
     if hash_cls is None:
-        raise VerificationInvalid(f"algoritmo de resumen no soportado: {digest_alg}")
+        raise VerificationInvalid(
+            t("algoritmo de resumen no soportado: {algorithm}", algorithm=digest_alg)
+        )
 
     signed_bytes = _signed_attributes_set_of_der(signer_info["signed_attrs"])
     signature = signer_info["signature"].native
@@ -482,13 +543,13 @@ def _verify_mathematical_signature(
             return f"ECDSA / {digest_alg.upper()}"
     except InvalidSignature:
         raise VerificationInvalid(
-            "la firma matemática no es válida para los atributos firmados y el certificado"
+            t("la firma matemática no es válida para los atributos firmados y el certificado")
         )
     except Exception as error:
-        raise VerificationInvalid(f"error al verificar la firma matemática ({error})")
+        raise VerificationInvalid(t("error al verificar la firma matemática ({error})", error=error))
 
     raise VerificationInvalid(
-        f"combinación de clave y algoritmo de firma no soportada ({sig_alg})"
+        t("combinación de clave y algoritmo de firma no soportada ({algorithm})", algorithm=sig_alg)
     )
 
 
@@ -506,32 +567,38 @@ def verify_cms_core(
     digest_alg = signer_info["digest_algorithm"]["algorithm"].native
     hash_fn = _HASH_FUNCTIONS.get(digest_alg)
     if hash_fn is None:
-        raise VerificationInvalid(f"algoritmo de resumen no soportado: {digest_alg}")
+        raise VerificationInvalid(
+            t("algoritmo de resumen no soportado: {algorithm}", algorithm=digest_alg)
+        )
 
     attrs = _collect_signed_attributes(signer_info)
 
     if "content_type" not in attrs:
-        raise VerificationInvalid("falta el atributo firmado contentType")
+        raise VerificationInvalid(t("falta el atributo firmado contentType"))
     if attrs["content_type"]["values"][0].native != "data":
         raise VerificationInvalid(
-            f"contentType firmado inesperado: {attrs['content_type']['values'][0].native}"
+            t(
+                "contentType firmado inesperado: {content_type}",
+                content_type=attrs["content_type"]["values"][0].native,
+            )
         )
 
     if "message_digest" not in attrs:
-        raise VerificationInvalid("falta el atributo firmado messageDigest")
+        raise VerificationInvalid(t("falta el atributo firmado messageDigest"))
     expected_digest = attrs["message_digest"]["values"][0].native
     document_digest = hash_fn(document).digest()
     if document_digest != expected_digest:
         raise VerificationInvalid(
-            "el resumen del documento no coincide con messageDigest (documento modificado)"
+            t("el resumen del documento no coincide con messageDigest (documento modificado)")
         )
 
     certificates = _extract_certificates(signed_data)
     signer_cert = _find_signer_certificate(signer_info, certificates)
     if signer_cert is None:
         raise VerificationInvalid(
-            "el certificado del firmante no se encuentra dentro del archivo .csig"
+            t("el certificado del firmante no se encuentra dentro del archivo .csig")
         )
+    _check_signer_usage(signer_cert)
     _verify_signing_certificate_attr(attrs, signer_cert, require_attribute=require_signing_cert)
 
     signing_time: Optional[datetime] = None
@@ -564,13 +631,13 @@ def _extract_timestamp_token(signer_info: cms.SignerInfo) -> Optional[cms.Conten
     for attr in unsigned_attrs:
         if attr["type"].native == "signature_time_stamp_token":
             if len(attr["values"]) == 0:
-                raise VerificationInvalid("el atributo signatureTimeStampToken está vacío")
+                raise VerificationInvalid(t("el atributo signatureTimeStampToken está vacío"))
             token_val = attr["values"][0]
             if not isinstance(token_val, cms.ContentInfo):
                 token_val = cms.ContentInfo.load(token_val.dump())
             tokens.append(token_val)
     if len(tokens) > 1:
-        raise VerificationInvalid("hay múltiples atributos signatureTimeStampToken")
+        raise VerificationInvalid(t("hay múltiples atributos signatureTimeStampToken"))
     return tokens[0] if tokens else None
 
 
@@ -579,13 +646,19 @@ def _check_tsa_extended_key_usage(tsa_cert: asn1_x509.Certificate) -> None:
     eku = tsa_cert.extended_key_usage_value
     if eku is None or "time_stamping" not in set(eku.native):
         raise VerificationInvalid(
-            f"el certificado de la TSA '{_cert_short_name(tsa_cert)}' no tiene "
-            "ExtendedKeyUsage timeStamping (1.3.6.1.5.5.7.3.8)"
+            t(
+                "el certificado de la TSA '{name}' no tiene "
+                "ExtendedKeyUsage timeStamping (1.3.6.1.5.5.7.3.8)",
+                name=_cert_short_name(tsa_cert),
+            )
         )
     if "extended_key_usage" not in tsa_cert.critical_extensions:
         raise VerificationInvalid(
-            f"el ExtendedKeyUsage del certificado de la TSA '{_cert_short_name(tsa_cert)}' "
-            "no es crítico (RFC 3161, 2.3)"
+            t(
+                "el ExtendedKeyUsage del certificado de la TSA '{name}' "
+                "no es crítico (RFC 3161, 2.3)",
+                name=_cert_short_name(tsa_cert),
+            )
         )
 
 
@@ -601,12 +674,15 @@ def verify_timestamp_token(
 
     try:
         if token["content_type"].native != "signed_data":
-            raise VerificationInvalid("el token de sello de tiempo no es CMS SignedData")
+            raise VerificationInvalid(t("el token de sello de tiempo no es CMS SignedData"))
         tsa_sd = token["content"]
         encap = tsa_sd["encap_content_info"]
         if encap["content_type"].native != "tst_info":
             raise VerificationInvalid(
-                f"el contenido del token TSA no es TSTInfo ({encap['content_type'].native})"
+                t(
+                    "el contenido del token TSA no es TSTInfo ({content_type})",
+                    content_type=encap["content_type"].native,
+                )
             )
         tst_octets = encap["content"]
         tst_der: bytes = tst_octets.contents
@@ -614,14 +690,14 @@ def verify_timestamp_token(
     except VerificationInvalid:
         raise
     except Exception as error:
-        raise VerificationInvalid(f"token de sello de tiempo mal formado ({error})")
+        raise VerificationInvalid(t("token de sello de tiempo mal formado ({error})", error=error))
 
     stamped = tst_info["message_imprint"]
     imprint_alg = stamped["hash_algorithm"]["algorithm"].native
     hash_fn = _HASH_FUNCTIONS.get(imprint_alg)
     if hash_fn is None:
         raise VerificationInvalid(
-            f"algoritmo de hash no soportado en el sello de tiempo: {imprint_alg}"
+            t("algoritmo de hash no soportado en el sello de tiempo: {algorithm}", algorithm=imprint_alg)
         )
 
     imprint_bytes = stamped["hashed_message"].native
@@ -629,38 +705,38 @@ def verify_timestamp_token(
     if imprint_bytes != expected_sig_imprint:
         if imprint_bytes == hash_fn(document).digest():
             raise VerificationInvalid(
-                "el sello de tiempo se calculó sobre el documento en lugar de sobre el valor de firma"
+                t("el sello de tiempo se calculó sobre el documento en lugar de sobre el valor de firma")
             )
         raise VerificationInvalid(
-            "el imprint del sello de tiempo no coincide con el hash del valor de firma"
+            t("el imprint del sello de tiempo no coincide con el hash del valor de firma")
         )
 
     tsa_signer_infos = tsa_sd["signer_infos"]
     if len(tsa_signer_infos) != 1:
-        raise VerificationInvalid("el token de la TSA no contiene exactamente 1 SignerInfo")
+        raise VerificationInvalid(t("el token de la TSA no contiene exactamente 1 SignerInfo"))
     tsa_si = tsa_signer_infos[0]
 
     tsa_embedded_certs = _extract_certificates(tsa_sd)
     tsa_cert = _find_signer_certificate(tsa_si, tsa_embedded_certs + trust_certs)
     if tsa_cert is None:
         raise VerificationIndeterminate(
-            "el certificado firmante de la TSA no está incluido en el token ni en --trust"
+            t("el certificado firmante de la TSA no está incluido en el token ni en --trust")
         )
 
     tsa_digest_alg = tsa_si["digest_algorithm"]["algorithm"].native
     tsa_hash_fn = _HASH_FUNCTIONS.get(tsa_digest_alg)
     if tsa_hash_fn is None:
         raise VerificationInvalid(
-            f"algoritmo de resumen de la TSA no soportado: {tsa_digest_alg}"
+            t("algoritmo de resumen de la TSA no soportado: {algorithm}", algorithm=tsa_digest_alg)
         )
 
     tsa_attrs = _collect_signed_attributes(tsa_si)
     if "content_type" not in tsa_attrs or tsa_attrs["content_type"]["values"][0].native != "tst_info":
-        raise VerificationInvalid("contentType firmado del token TSA no es id-ct-TSTInfo")
+        raise VerificationInvalid(t("contentType firmado del token TSA no es id-ct-TSTInfo"))
     if "message_digest" not in tsa_attrs:
-        raise VerificationInvalid("falta messageDigest en los atributos firmados de la TSA")
+        raise VerificationInvalid(t("falta messageDigest en los atributos firmados de la TSA"))
     if tsa_attrs["message_digest"]["values"][0].native != tsa_hash_fn(tst_der).digest():
-        raise VerificationInvalid("messageDigest del token TSA no coincide con el TSTInfo")
+        raise VerificationInvalid(t("messageDigest del token TSA no coincide con el TSTInfo"))
 
     # RFC 3161 (2.4.1) obliga a la TSA a firmar el ESSCertID de su certificado:
     # sin él, un atacante podría cambiar el certificado indicado en el token.
@@ -700,9 +776,9 @@ def check_tsa_revocation(ts_result: TimestampCheckResult) -> Optional[Tuple[str,
     try:
         return check_ocsp_revocation(tsa_cert, issuer, eval_time=ts_result.gen_time)
     except OcspInvalid as error:
-        raise VerificationInvalid(f"certificado de la TSA: {error}") from error
+        raise VerificationInvalid(t("certificado de la TSA: {error}", error=error)) from error
     except Exception as error:  # OcspIndeterminate o un fallo al leer lo que manda el servidor
-        return (f"NO CONSULTABLE ({error})", "")
+        return (t("NO CONSULTABLE ({error})", error=error), "")
 
 
 def _check_embedded_ocsp(
@@ -733,14 +809,20 @@ def _check_embedded_ocsp(
                 response_der, signer_cert, issuer_cert, eval_time=eval_time
             )
         except OcspInvalid as error:
-            raise VerificationInvalid(f"respuesta OCSP incrustada: {error}") from error
+            raise VerificationInvalid(t("respuesta OCSP incrustada: {error}", error=error)) from error
         except OcspIndeterminate as error:
-            raise VerificationIndeterminate(f"respuesta OCSP incrustada: {error}") from error
+            raise VerificationIndeterminate(
+                t("respuesta OCSP incrustada: {error}", error=error)
+            ) from error
         if produced_at < tsa_time - timedelta(minutes=5):
             raise VerificationIndeterminate(
-                "la respuesta OCSP incrustada es anterior al sello de tiempo "
-                f"({produced_at.isoformat()} < {tsa_time.isoformat()}): no demuestra "
-                "que el certificado siguiera vigente cuando se selló"
+                t(
+                    "la respuesta OCSP incrustada es anterior al sello de tiempo "
+                    "({produced} < {stamped}): no demuestra "
+                    "que el certificado siguiera vigente cuando se selló",
+                    produced=produced_at.isoformat(),
+                    stamped=tsa_time.isoformat(),
+                )
             )
         return status
     return None
@@ -756,7 +838,7 @@ def run_verify(
     try:
         return _run_verify(proof, content=content, trust=trust, at=at)
     except Exception as error:
-        print(f"VEREDICTO: INVALID — archivo de firma mal formado o ilegible ({error})")
+        _print_verdict("INVALID", t("archivo de firma mal formado o ilegible ({error})", error=error))
         return 1
 
 
@@ -772,13 +854,13 @@ def _run_verify(
         try:
             explicit_time = parse_evaluation_time(at)
         except ValueError as error:
-            print(f"VEREDICTO: INVALID — {error}")
+            _print_verdict("INVALID", error)
             return 1
 
     try:
         proof_bytes = Path(proof).read_bytes()
     except OSError as error:
-        print(f"VEREDICTO: INVALID — no se puede leer el archivo de firma ({error})")
+        _print_verdict("INVALID", t("no se puede leer el archivo de firma ({error})", error=error))
         return 1
 
     if proof_bytes.startswith(b"%PDF-"):
@@ -787,7 +869,7 @@ def _run_verify(
     try:
         signer_count = count_signers(proof_bytes)
     except VerificationInvalid as error:
-        print(f"VEREDICTO: INVALID — {error}")
+        _print_verdict("INVALID", error)
         return 1
 
     if signer_count == 1:
@@ -797,11 +879,16 @@ def _run_verify(
     # global es el peor de todos (INVALID > INDETERMINATE > VALID).
     codes = []
     for index in range(signer_count):
-        print(f"=== Firmante {index + 1} de {signer_count} ===")
+        print(t("=== Firmante {index} de {count} ===", index=index + 1, count=signer_count))
         codes.append(
             _verify_signer(proof_bytes, index, signer_count, content, trust, explicit_time)
         )
-    return _print_final_verdict(codes, "firmantes")
+    return _print_final_verdict(codes, t("firmantes"))
+
+
+def _print_verdict(verdict: str, detail) -> None:
+    """Imprime la línea de veredicto: ``VERDICT: <estado> — <detalle>`` (``VEREDICTO`` en español)."""
+    print(f"{t('VEREDICTO')}: {verdict} — {detail}")
 
 
 def _print_final_verdict(codes: List[int], noun: str) -> int:
@@ -809,7 +896,7 @@ def _print_final_verdict(codes: List[int], noun: str) -> int:
     names = {0: "VALID", 1: "INVALID", 2: "INDETERMINATE"}
     worst = 1 if 1 in codes else (2 if 2 in codes else 0)
     summary = ", ".join(f"{i + 1}: {names[c]}" for i, c in enumerate(codes))
-    print(f"VEREDICTO FINAL: {names[worst]} ({len(codes)} {noun}; {summary})")
+    print(f"{t('VEREDICTO FINAL')}: {names[worst]} ({len(codes)} {noun}; {summary})")
     return worst
 
 
@@ -822,17 +909,20 @@ def _verify_pdf(
     try:
         signatures = extract_pdf_signatures(pdf_bytes)
     except ValueError as error:
-        print(f"VEREDICTO: INVALID — {error}")
+        _print_verdict("INVALID", error)
         return 1
 
     codes: List[int] = []
     for index, signature in enumerate(signatures):
         if len(signatures) > 1:
-            print(f"=== Firma PDF {index + 1} de {len(signatures)} ===")
+            print(t("=== Firma PDF {index} de {count} ===", index=index + 1, count=len(signatures)))
         legacy = signature.sub_filter == "adbe.pkcs7.detached"
-        label = f"PAdES ({signature.sub_filter or 'sin SubFilter'}), firma CMS detached en PDF"
+        label = t(
+            "PAdES ({sub_filter}), firma CMS detached en PDF",
+            sub_filter=signature.sub_filter or t("sin SubFilter"),
+        )
         if legacy:
-            label += " [adbe.pkcs7: sin signingCertificate, no se comprueba ese vínculo]"
+            label += t(" [adbe.pkcs7: sin signingCertificate, no se comprueba ese vínculo]")
         codes.append(
             _verify_signer(
                 signature.cms,
@@ -848,7 +938,7 @@ def _verify_pdf(
         )
     if len(codes) == 1:
         return codes[0]
-    return _print_final_verdict(codes, "firmas PDF")
+    return _print_final_verdict(codes, t("firmas PDF"))
 
 
 def _verify_signer(
@@ -872,7 +962,7 @@ def _verify_signer(
             require_signing_cert=require_signing_cert,
         )
     except VerificationInvalid as error:
-        print(f"VEREDICTO: INVALID — {error}")
+        _print_verdict("INVALID", error)
         return 1
 
     mode_str = "detached" if core_result.detached else "attached"
@@ -881,12 +971,17 @@ def _verify_signer(
     subject_str = core_result.signer_cert.subject.human_friendly
 
     if format_label is None:
-        format_label = f"CAdES {mode_str}, {signer_count} firmante(s)"
-    print(f"[1] Formato ....................... {format_label}")
-    print(f"[2] Resumen del documento ......... {short_digest} coincide con messageDigest (OK)")
-    print(f"[3] Firmante ...................... {subject_str}")
-    print("      signingCertificateV2 ........ Coincide con el certificado (OK)")
-    print(f"[4] Firma matemática .............. {core_result.signature_label} (OK)")
+        format_label = t("CAdES {mode}, {count} firmante(s)", mode=mode_str, count=signer_count)
+    print(t("[1] Formato ....................... {format}", format=format_label))
+    print(
+        t(
+            "[2] Resumen del documento ......... {digest} coincide con messageDigest (OK)",
+            digest=short_digest,
+        )
+    )
+    print(t("[3] Firmante ...................... {subject}", subject=subject_str))
+    print(t("      signingCertificateV2 ........ Coincide con el certificado (OK)"))
+    print(t("[4] Firma matemática .............. {algorithm} (OK)", algorithm=core_result.signature_label))
 
     try:
         trust_certs = load_trust_certificates(trust)
@@ -897,7 +992,7 @@ def _verify_signer(
             trust_certs,
             role_label="firmante",
         )
-        print(f"[5] Cadena de certificación ....... {_format_chain(signer_chain)} (OK)")
+        print(t("[5] Cadena de certificación ....... {chain} (OK)", chain=_format_chain(signer_chain)))
 
         ts_result = verify_timestamp_token(
             core_result.signer_info,
@@ -907,23 +1002,29 @@ def _verify_signer(
         if ts_result is not None:
             tsa_name = _cert_short_name(ts_result.tsa_cert)
             gen_str = ts_result.gen_time.strftime("%Y-%m-%d %H:%M:%S UTC")
-            print(f"[6] Sello de tiempo (TSA) ......... {tsa_name}, {gen_str}")
+            print(t("[6] Sello de tiempo (TSA) ......... {name}, {time}", name=tsa_name, time=gen_str))
             print(
-                f"      Imprint {ts_result.imprint_algorithm.upper()}(firma) ...... Coincide (OK)"
+                t(
+                    "      Imprint {algorithm}(firma) ...... Coincide (OK)",
+                    algorithm=ts_result.imprint_algorithm.upper(),
+                )
             )
             print(
-                f"      Cadena de la TSA ............ {_format_chain(ts_result.tsa_chain)} (OK)"
+                t(
+                    "      Cadena de la TSA ............ {chain} (OK)",
+                    chain=_format_chain(ts_result.tsa_chain),
+                )
             )
             tsa_ocsp = check_tsa_revocation(ts_result)
             if tsa_ocsp is None:
-                print("      Revocación de la TSA ........ No aplica (sin URL OCSP en AIA)")
+                print(t("      Revocación de la TSA ........ No aplica (sin URL OCSP en AIA)"))
             else:
                 status_str, ocsp_url = tsa_ocsp
                 where = f" ({ocsp_url})" if ocsp_url else ""
-                print(f"      Revocación de la TSA ........ {status_str}{where}")
+                print(t("      Revocación de la TSA ........ {status}", status=f"{status_str}{where}"))
         else:
             print(
-                "[6] Sello de tiempo (TSA) ......... NO INCLUIDO (CAdES-BES: solo hora declarada)"
+                t("[6] Sello de tiempo (TSA) ......... NO INCLUIDO (CAdES-BES: solo hora declarada)")
             )
 
         if explicit_time is not None:
@@ -931,13 +1032,13 @@ def _verify_signer(
             eval_source = f"--at ({eval_time.strftime('%Y-%m-%d %H:%M:%S UTC')})"
         elif ts_result is not None:
             eval_time = ts_result.gen_time
-            eval_source = f"hora TSA ({eval_time.strftime('%Y-%m-%d %H:%M:%S UTC')})"
+            eval_source = t("hora TSA ({time})", time=eval_time.strftime("%Y-%m-%d %H:%M:%S UTC"))
         else:
             eval_time = datetime.now(timezone.utc)
-            eval_source = f"hora actual UTC ({eval_time.strftime('%Y-%m-%d %H:%M:%S UTC')})"
+            eval_source = t("hora actual UTC ({time})", time=eval_time.strftime("%Y-%m-%d %H:%M:%S UTC"))
 
         verify_chain_validity_at(signer_chain, eval_time, role_label="firmante")
-        print(f"[7] Validez temporal .............. Certificado vigente en {eval_source} (OK)")
+        print(t("[7] Validez temporal .............. Certificado vigente en {source} (OK)", source=eval_source))
 
         issuer_cert = signer_chain[1] if len(signer_chain) >= 2 else signer_chain[0]
         embedded_status = None
@@ -961,35 +1062,45 @@ def _verify_signer(
 
         if embedded_status is not None:
             print(
-                f"[8] Estado de revocación (OCSP) ... {embedded_status} "
-                "(incrustada en la firma, LTV; verificada sin red) (OK)"
+                t(
+                    "[8] Estado de revocación (OCSP) ... {status} "
+                    "(incrustada en la firma, LTV; verificada sin red) (OK)",
+                    status=embedded_status,
+                )
             )
         elif ocsp_res is not None:
             status_str, ocsp_url = ocsp_res
-            print(f"[8] Estado de revocación (OCSP) ... {status_str} ({ocsp_url}) (OK)")
+            print(t("[8] Estado de revocación (OCSP) ... {status} ({url}) (OK)", status=status_str, url=ocsp_url))
         else:
-            print("[8] Estado de revocación (OCSP) ... No aplica (sin URL OCSP en AIA)")
+            print(t("[8] Estado de revocación (OCSP) ... No aplica (sin URL OCSP en AIA)"))
 
     except VerificationInvalid as error:
-        print(f"VEREDICTO: INVALID — {error}")
+        _print_verdict("INVALID", error)
         return 1
     except VerificationIndeterminate as error:
         if core_result.signing_time is not None:
-            print(f"[9] signingTime (declarada) ....... {core_result.signing_time.isoformat()}")
-        print(f"VEREDICTO: INDETERMINATE — {error}")
+            print(t("[9] signingTime (declarada) ....... {time}", time=core_result.signing_time.isoformat()))
+        _print_verdict("INDETERMINATE", error)
         return 2
 
     if core_result.signing_time is not None:
-        print(f"[9] signingTime (declarada) ....... {core_result.signing_time.isoformat()}")
+        print(t("[9] signingTime (declarada) ....... {time}", time=core_result.signing_time.isoformat()))
 
     signer_cn = _cert_short_name(core_result.signer_cert)
     if ts_result is not None:
         ts_str = ts_result.gen_time.strftime("%Y-%m-%d %H:%M:%S UTC")
-        print(f"VEREDICTO: VALID — firmado por {signer_cn}, no más tarde de {ts_str}")
+        _print_verdict(
+            "VALID",
+            t("firmado por {signer}, no más tarde de {time}", signer=signer_cn, time=ts_str),
+        )
     else:
-        print(
-            f"VEREDICTO: VALID — firmado por {signer_cn} "
-            "(AVISO: archivo sin sello de tiempo; la única fecha que contiene es una declaración del firmante)"
+        _print_verdict(
+            "VALID",
+            t(
+                "firmado por {signer} (AVISO: archivo sin sello de tiempo; "
+                "la única fecha que contiene es una declaración del firmante)",
+                signer=signer_cn,
+            ),
         )
     return 0
 

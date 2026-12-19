@@ -5,13 +5,16 @@ import io
 import os
 import re
 import shutil
+import sys
 import tempfile
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 import PyKCS11
 from asn1crypto import x509 as asn1_x509
+from werkzeug.utils import secure_filename
 
+from notary.i18n import t
 from notary.info import (
     _to_bytes,
     _to_str,
@@ -28,7 +31,13 @@ from notary.pin_guard import (
 )
 from notary.pkcs11_utils import find_pkcs11_module, get_token_flags_description
 from notary.sign import run_sign
-from notary.verify import _run_verify
+from notary.verify import run_verify
+
+
+def safe_name(name: Optional[str], fallback: str) -> str:
+    """Return a harmless file name for something a client uploaded (no directories, no ``..``)."""
+    cleaned = secure_filename(Path((name or "").replace("\\", "/")).name)
+    return cleaned or fallback
 
 
 def ensure_test_certs() -> Tuple[Path, Path, Path]:
@@ -39,7 +48,17 @@ def ensure_test_certs() -> Tuple[Path, Path, Path]:
     signer_crt = certs_dir / "signer.crt"
     ca_crt = certs_dir / "test_ca.crt"
 
-    if not (signer_key.exists() and signer_crt.exists() and ca_crt.exists()):
+    stale = False
+    if signer_crt.exists():
+        # The cached signer certificate lasts 30 days: regenerate it once it has expired.
+        from datetime import datetime, timezone
+
+        from cryptography import x509
+
+        cached = x509.load_pem_x509_certificate(signer_crt.read_bytes())
+        stale = cached.not_valid_after_utc <= datetime.now(timezone.utc)
+
+    if stale or not (signer_key.exists() and signer_crt.exists() and ca_crt.exists()):
         certs_dir.mkdir(parents=True, exist_ok=True)
         from tools import generate_test_ca
 
@@ -55,7 +74,7 @@ def ensure_test_certs() -> Tuple[Path, Path, Path]:
             ca_key,
             now,
             common_name="Notary Test Signer",
-            validity_days=30,
+            validity=generate_test_ca.timedelta(days=30),
         )
         generate_test_ca.save_private_key(s_key, signer_key)
         generate_test_ca.save_certificate(s_cert, signer_crt)
@@ -63,39 +82,52 @@ def ensure_test_certs() -> Tuple[Path, Path, Path]:
     return signer_key, signer_crt, ca_crt
 
 
-def _parse_verification_output(raw_output: str, exit_code: int) -> Dict[str, Any]:
-    """Extrae estructura clara del resultado textual de verify."""
-    verdict = "VALID" if exit_code == 0 else ("INVALID" if exit_code == 1 else "INDETERMINATE")
-    verdict_message = ""
+# La salida de ``verify`` puede estar en inglés o en español (``notary.i18n``): se reconoce
+# por su estructura (número de paso, palabra de veredicto) y no por los textos traducidos.
+_VERDICT_LINE = re.compile(
+    r"^(?P<final>VEREDICTO FINAL|FINAL VERDICT|VEREDICTO|VERDICT): "
+    r"(?P<rest>(?P<verdict>VALID|INVALID|INDETERMINATE)\b.*)$"
+)
+_BLOCK_HEADER = re.compile(r"^=== .+ \d+ \S+ \d+ ===$", re.MULTILINE)
+_STEP_LINE = re.compile(r"^\[(\d)\] .*?\.{3,} (.*)$")
+_STEP_FIELDS = {
+    "1": "format",
+    "2": "digest",
+    "3": "signer",
+    "4": "math",
+    "5": "chain",
+    "6": "timestamp",
+    "7": "validity",
+    "8": "ocsp",
+    "9": "signing_time",
+}
+_VERDICT_BY_EXIT_CODE = {0: "VALID", 1: "INVALID", 2: "INDETERMINATE"}
 
+
+def _parse_verification_output(raw_output: str, exit_code: int) -> Dict[str, Any]:
+    """Extrae estructura clara del resultado textual de verify.
+
+    El veredicto global es siempre el del código de salida; el texto solo aporta el
+    detalle. Así un texto inesperado nunca puede mostrar como VALID una firma que no lo es.
+    """
+    verdict = _VERDICT_BY_EXIT_CODE.get(exit_code, "INVALID")
+    verdict_message = ""
     for line in raw_output.splitlines():
-        if "VEREDICTO FINAL:" in line:
-            verdict_message = line.replace("VEREDICTO FINAL:", "").strip()
-            if "VALID" in line:
-                verdict = "VALID"
-            elif "INVALID" in line:
-                verdict = "INVALID"
-            elif "INDETERMINATE" in line:
-                verdict = "INDETERMINATE"
+        match = _VERDICT_LINE.match(line.strip())
+        if match is None:
+            continue
+        verdict_message = match.group("rest")
+        if "FINAL" in match.group("final"):
             break
-        elif "VEREDICTO:" in line:
-            verdict_message = line.replace("VEREDICTO:", "").strip()
-            if "VALID" in line:
-                verdict = "VALID"
-            elif "INVALID" in line:
-                verdict = "INVALID"
-            elif "INDETERMINATE" in line:
-                verdict = "INDETERMINATE"
 
     # Dividir por firmantes si hay bloques
-    signer_blocks = []
-    if "=== Firmante" in raw_output or "=== Firma PDF" in raw_output:
-        raw_blocks = re.split(r"===\s+(?:Firmante|Firma PDF)\s+\d+\s+de\s+\d+\s+===", raw_output)
-        for b in raw_blocks[1:]:
-            if b.strip():
-                signer_blocks.append(b.strip())
+    parts = _BLOCK_HEADER.split(raw_output)
+    if len(parts) > 1:
+        signer_blocks = [part.strip() for part in parts[1:] if part.strip()]
     else:
-        signer_blocks.append(raw_output)
+        signer_blocks = [raw_output]
+    # Un bloque sin línea de veredicto nunca se da por bueno.
+    default_status = verdict if len(signer_blocks) == 1 else "INDETERMINATE"
 
     signers_info = []
     for idx, block in enumerate(signer_blocks):
@@ -110,43 +142,24 @@ def _parse_verification_output(raw_output: str, exit_code: int) -> Dict[str, Any
             "validity": "",
             "ocsp": "",
             "signing_time": "",
-            "status": "VALID",
+            "status": default_status,
         }
         for line in block.splitlines():
             line_s = line.strip()
-            if line_s.startswith("[1] Formato"):
-                info["format"] = line.split("...", 1)[-1].strip(" .")
-            elif line_s.startswith("[2] Resumen"):
-                info["digest"] = line.split("...", 1)[-1].strip(" .")
-            elif line_s.startswith("[3] Firmante"):
-                info["signer"] = line.split("...", 1)[-1].strip(" .")
-            elif line_s.startswith("[4] Firma matemática"):
-                info["math"] = line.split("...", 1)[-1].strip(" .")
-            elif line_s.startswith("[5] Cadena"):
-                info["chain"] = line.split("...", 1)[-1].strip(" .")
-            elif line_s.startswith("[6] Sello de tiempo"):
-                info["timestamp"] = line.split("...", 1)[-1].strip(" .")
-            elif line_s.startswith("[7] Validez temporal"):
-                info["validity"] = line.split("...", 1)[-1].strip(" .")
-            elif line_s.startswith("[8] Estado de revocación"):
-                info["ocsp"] = line.split("...", 1)[-1].strip(" .")
-            elif line_s.startswith("[9] signingTime"):
-                info["signing_time"] = line.split("...", 1)[-1].strip(" .")
-            elif line_s.startswith("VEREDICTO:"):
-                v_line = line_s.replace("VEREDICTO:", "").strip()
-                if "VALID" in v_line:
-                    info["status"] = "VALID"
-                elif "INVALID" in v_line:
-                    info["status"] = "INVALID"
-                elif "INDETERMINATE" in v_line:
-                    info["status"] = "INDETERMINATE"
-                info["status_detail"] = v_line
-
+            step = _STEP_LINE.match(line_s)
+            if step is not None:
+                info[_STEP_FIELDS.get(step.group(1), "other")] = step.group(2).strip(" .")
+                continue
+            match = _VERDICT_LINE.match(line_s)
+            if match is not None and "FINAL" not in match.group("final"):
+                info["status"] = match.group("verdict")
+                info["status_detail"] = match.group("rest")
+        info.pop("other", None)
         signers_info.append(info)
 
     return {
         "verdict": verdict,
-        "verdict_message": verdict_message or f"Veredicto {verdict}",
+        "verdict_message": verdict_message or verdict,
         "exit_code": exit_code,
         "signers": signers_info,
         "raw_output": raw_output.strip(),
@@ -164,19 +177,18 @@ def verify_service(
     """Verifica un archivo de firma .csig o PDF firmado."""
     with tempfile.TemporaryDirectory(prefix="notary-web-verify-") as tmpdir:
         tmppath = Path(tmpdir)
-        proof_path = tmppath / proof_filename
+        proof_path = tmppath / ("proof_" + safe_name(proof_filename, "proof.csig"))
         proof_path.write_bytes(proof_bytes)
 
         content_path: Optional[Path] = None
         if content_bytes is not None:
-            c_name = content_filename or "original_content"
-            content_path = tmppath / c_name
+            content_path = tmppath / ("content_" + safe_name(content_filename, "original_content"))
             content_path.write_bytes(content_bytes)
 
         trust_paths: List[str] = []
         if trust_files:
-            for t_name, t_bytes in trust_files:
-                t_path = tmppath / t_name
+            for number, (t_name, t_bytes) in enumerate(trust_files):
+                t_path = tmppath / f"trust{number}_{safe_name(t_name, 'anchor.crt')}"
                 t_path.write_bytes(t_bytes)
                 trust_paths.append(str(t_path))
 
@@ -186,16 +198,13 @@ def verify_service(
 
         exit_code = 1
         with contextlib.redirect_stdout(stdout_buf), contextlib.redirect_stderr(stderr_buf):
-            try:
-                exit_code = _run_verify(
-                    str(proof_path),
-                    content=str(content_path) if content_path else None,
-                    trust=trust_paths if trust_paths else None,
-                    at=at_time if at_time else None,
-                )
-            except Exception as e:
-                print(f"VEREDICTO: INVALID — {e}")
-                exit_code = 1
+            # ``run_verify`` ya convierte cualquier fallo inesperado en INVALID.
+            exit_code = run_verify(
+                str(proof_path),
+                content=str(content_path) if content_path else None,
+                trust=trust_paths if trust_paths else None,
+                at=at_time if at_time else None,
+            )
 
         combined_output = stdout_buf.getvalue()
         if stderr_buf.getvalue():
@@ -222,7 +231,9 @@ def sign_service(
     """Firma un documento y devuelve el archivo resultante y el registro."""
     with tempfile.TemporaryDirectory(prefix="notary-web-sign-") as tmpdir:
         tmppath = Path(tmpdir)
-        file_path = tmppath / filename
+        filename = safe_name(filename, "document")
+        (tmppath / "doc").mkdir()  # apart from keys and chains, which share the folder above
+        file_path = tmppath / "doc" / filename
         file_path.write_bytes(file_bytes)
 
         key_path_str: Optional[str] = None
@@ -244,8 +255,8 @@ def sign_service(
             cert_path_str = str(cp)
 
         if chain_files:
-            for c_name, c_bytes in chain_files:
-                cp = tmppath / f"chain_{c_name}"
+            for number, (c_name, c_bytes) in enumerate(chain_files):
+                cp = tmppath / f"chain{number}_{safe_name(c_name, 'cert.crt')}"
                 cp.write_bytes(c_bytes)
                 chain_paths.append(str(cp))
 
@@ -272,7 +283,7 @@ def sign_service(
                     pin_provider=pin_provider,
                 )
             except Exception as e:
-                print(f"[!] Error inesperado en firma: {e}", file=io.sys.stderr)
+                print(t("[!] Error inesperado en firma: {error}", error=e), file=sys.stderr)
                 exit_code = 1
 
         log = stdout_buf.getvalue()
@@ -302,7 +313,7 @@ def sign_service(
         else:
             return {
                 "success": False,
-                "error": "No se pudo generar la firma digital.",
+                "error": t("No se pudo generar la firma digital."),
                 "log": log.strip(),
             }
 
@@ -326,10 +337,14 @@ def cosign_service(
     """Añade una co-firma a una prueba existente."""
     with tempfile.TemporaryDirectory(prefix="notary-web-cosign-") as tmpdir:
         tmppath = Path(tmpdir)
-        proof_path = tmppath / proof_filename
+        proof_filename = safe_name(proof_filename, "proof.csig")
+        (tmppath / "proof").mkdir()
+        proof_path = tmppath / "proof" / proof_filename
         proof_path.write_bytes(proof_bytes)
 
-        file_path = tmppath / filename
+        filename = safe_name(filename, "document")
+        (tmppath / "doc").mkdir()
+        file_path = tmppath / "doc" / filename
         file_path.write_bytes(file_bytes)
 
         key_path_str: Optional[str] = None
@@ -351,8 +366,8 @@ def cosign_service(
             cert_path_str = str(cp)
 
         if chain_files:
-            for c_name, c_bytes in chain_files:
-                cp = tmppath / f"chain_{c_name}"
+            for number, (c_name, c_bytes) in enumerate(chain_files):
+                cp = tmppath / f"chain{number}_{safe_name(c_name, 'cert.crt')}"
                 cp.write_bytes(c_bytes)
                 chain_paths.append(str(cp))
 
@@ -379,7 +394,7 @@ def cosign_service(
                     pin_provider=pin_provider,
                 )
             except Exception as e:
-                print(f"[!] Error inesperado en co-firma: {e}", file=io.sys.stderr)
+                print(t("[!] Error inesperado en co-firma: {error}", error=e), file=sys.stderr)
                 exit_code = 1
 
         log = stdout_buf.getvalue()
@@ -411,7 +426,7 @@ def cosign_service(
         else:
             return {
                 "success": False,
-                "error": "No se pudo generar la co-firma.",
+                "error": t("No se pudo generar la co-firma."),
                 "log": log.strip(),
             }
 
@@ -438,25 +453,27 @@ def card_info_service(custom_module: Optional[str] = None) -> Dict[str, Any]:
             module_path = find_pkcs11_module(custom_module)
             result["module_path"] = module_path
         except FileNotFoundError as e:
-            result["log"] = f"Módulo PKCS#11 no encontrado: {e}"
+            result["log"] = t("Módulo PKCS#11 no encontrado: {error}", error=e)
             return result
 
         p11 = PyKCS11.PyKCS11Lib()
         try:
             p11.load(module_path)
         except Exception as e:
-            result["log"] = f"No se pudo cargar la biblioteca PKCS#11 ({module_path}): {e}"
+            result["log"] = t(
+                "No se pudo cargar la biblioteca PKCS#11 ({path}): {error}", path=module_path, error=e
+            )
             return result
 
         try:
             all_slots = p11.getSlotList()
             result["readers_count"] = len(all_slots)
         except Exception as e:
-            result["log"] = f"No se pudo consultar las ranuras PKCS#11: {e}"
+            result["log"] = t("No se pudo consultar las ranuras PKCS#11: {error}", error=e)
             return result
 
         if not all_slots:
-            result["log"] = "No se han detectado lectores de tarjetas PKCS#11 conectados."
+            result["log"] = t("No se han detectado lectores de tarjetas PKCS#11 conectados.")
             return result
 
         # Inspeccionar ranuras
@@ -530,12 +547,12 @@ def card_info_service(custom_module: Optional[str] = None) -> Dict[str, Any]:
                         )
                     result["certificates"] = certs_list
                 except Exception as e_sess:
-                    result["log"] += f"\nError leyendo certificados: {e_sess}"
+                    result["log"] += "\n" + t("Error leyendo certificados: {error}", error=e_sess)
 
                 result["success"] = True
                 break
             except Exception as e_slot:
-                result["log"] += f"\nError inspeccionando ranura: {e_slot}"
+                result["log"] += "\n" + t("Error inspeccionando ranura: {error}", error=e_slot)
 
     result["log"] += stdout_buf.getvalue()
     if stderr_buf.getvalue():
@@ -558,15 +575,20 @@ def pin_guard_service(action: str, value: Optional[int] = None) -> Dict[str, Any
             guard.reset(token_k)
         return {
             "success": True,
-            "message": "Contador de fallos de PIN reiniciado a 0.",
+            "message": t("Contador de fallos de PIN reiniciado a 0."),
             "failures": 0,
         }
     elif action == "set" and value is not None:
+        if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= CARD_MAX_TRIES:
+            return {
+                "success": False,
+                "error": t("--set debe estar entre 0 y {maximum}.", maximum=CARD_MAX_TRIES),
+            }
         if token_k:
             guard.set_failures(token_k, value)
         return {
             "success": True,
-            "message": f"Contador fijado a {value} fallos.",
+            "message": t("Contador fijado a {value} fallos.", value=value),
             "failures": value,
         }
     else:

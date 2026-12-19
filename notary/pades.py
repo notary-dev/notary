@@ -18,6 +18,8 @@ from datetime import datetime, timezone
 from typing import Callable, Dict, List, Optional, Tuple
 
 from asn1crypto import cms
+
+from notary.i18n import t
 from pypdf import PdfReader
 from pypdf.errors import PyPdfError
 from pypdf.generic import (
@@ -118,13 +120,13 @@ def sign_pdf(
     devuelve la firma CAdES detached en DER.
     """
     if not pdf.startswith(b"%PDF-"):
-        raise ValueError("el archivo no es un PDF")
+        raise ValueError(t("el archivo no es un PDF"))
     moment = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
 
     try:
         reader = PdfReader(io.BytesIO(pdf))
         if reader.is_encrypted:
-            raise ValueError("los PDF cifrados no están soportados")
+            raise ValueError(t("los PDF cifrados no están soportados"))
         trailer = reader.trailer
         root_ref = trailer.raw_get("/Root")
         catalog = reader.root_object
@@ -134,13 +136,13 @@ def sign_pdf(
     except ValueError:
         raise
     except (PyPdfError, KeyError, IndexError, AttributeError, TypeError) as error:
-        raise ValueError(f"PDF no válido o no soportado ({error})") from error
+        raise ValueError(t("PDF no válido o no soportado ({error})", error=error)) from error
     if not isinstance(root_ref, IndirectObject) or page_ref is None:
-        raise ValueError("estructura de PDF no soportada (catálogo o página sin referencia)")
+        raise ValueError(t("estructura de PDF no soportada (catálogo o página sin referencia)"))
 
     previous = _STARTXREF.findall(pdf)
     if not previous:
-        raise ValueError("el PDF no tiene startxref")
+        raise ValueError(t("el PDF no tiene startxref"))
     previous_offset = int(previous[-1])
     uses_xref_stream = pdf[previous_offset : previous_offset + 4] != b"xref"
 
@@ -252,7 +254,11 @@ def sign_pdf(
     signature = build_cms(signed_content)
     if len(signature) > reserve:
         raise ValueError(
-            f"la firma ocupa {len(signature)} bytes y solo hay {reserve} reservados en el PDF"
+            t(
+                "la firma ocupa {size} bytes y solo hay {reserve} reservados en el PDF",
+                size=len(signature),
+                reserve=reserve,
+            )
         )
     hex_signature = signature.hex().upper().encode("ascii").ljust(reserve * 2, b"0")
     output[contents_start + 1 : contents_start + 1 + reserve * 2] = hex_signature
@@ -270,12 +276,12 @@ def extract_pdf_signatures(pdf: bytes) -> List[PdfSignature]:
     for match in _BYTE_RANGE.finditer(pdf):
         first, gap_start, gap_end, tail = (int(group) for group in match.groups())
         if first != 0 or gap_start >= gap_end or gap_end + tail > len(pdf):
-            raise ValueError("/ByteRange de la firma fuera de los límites del archivo")
+            raise ValueError(t("/ByteRange de la firma fuera de los límites del archivo"))
         gap = pdf[gap_start:gap_end]
         if len(gap) < 4 or gap[:1] != b"<" or gap[-1:] != b">":
-            raise ValueError("el hueco del /ByteRange no es el valor hexadecimal de /Contents")
+            raise ValueError(t("el hueco del /ByteRange no es el valor hexadecimal de /Contents"))
         if not re.search(rb"/Contents\s*$", pdf[max(0, gap_start - 40) : gap_start]):
-            raise ValueError("el hueco del /ByteRange no corresponde a /Contents de la firma")
+            raise ValueError(t("el hueco del /ByteRange no corresponde a /Contents de la firma"))
 
         object_start = max(pdf.rfind(b" obj", 0, match.start()), 0)
         object_end = pdf.find(b"endobj", gap_end)
@@ -289,7 +295,9 @@ def extract_pdf_signatures(pdf: bytes) -> List[PdfSignature]:
             raw = bytes.fromhex(gap[1:-1].decode("ascii"))
             der = cms.ContentInfo.load(raw).dump()
         except Exception as error:
-            raise ValueError(f"/Contents no contiene una firma CMS válida ({error})") from error
+            raise ValueError(
+                t("/Contents no contiene una firma CMS válida ({error})", error=error)
+            ) from error
 
         signatures.append(
             PdfSignature(
@@ -301,11 +309,14 @@ def extract_pdf_signatures(pdf: bytes) -> List[PdfSignature]:
         )
 
     if not signatures:
-        raise ValueError("el PDF no contiene ninguna firma")
+        raise ValueError(t("el PDF no contiene ninguna firma"))
 
     last_end = max(signature.range_end for signature in signatures)
     if last_end != len(pdf):
         raise ValueError(
-            f"el PDF tiene {len(pdf) - last_end} bytes añadidos después de la última firma"
+            t(
+                "el PDF tiene {count} bytes añadidos después de la última firma",
+                count=len(pdf) - last_end,
+            )
         )
     return signatures

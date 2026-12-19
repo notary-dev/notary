@@ -1,16 +1,18 @@
 """Servidor web Flask para Notary."""
 
-import os
+import io
+import ipaddress
+import socket
 import secrets
 import threading
 import time
 import webbrowser
 from pathlib import Path
-from typing import Dict, Tuple
+from typing import Dict, Optional, Set, Tuple
+from urllib.parse import urlsplit
 
 from flask import (
     Flask,
-    Response,
     abort,
     jsonify,
     render_template,
@@ -18,6 +20,7 @@ from flask import (
     send_file,
 )
 
+from notary.i18n import t
 from notary.web.services import (
     card_info_service,
     cosign_service,
@@ -51,8 +54,48 @@ def store_download(filename: str, data: bytes, mime_type: str) -> str:
     return token
 
 
-def create_app() -> Flask:
-    """Crea y configura la aplicación Flask de Notary."""
+LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
+TOKEN_HEADER = "X-Notary-Token"
+_WILDCARD_HOSTS = frozenset({"0.0.0.0", "::", ""})
+
+
+def _host_name(host_header: str) -> str:
+    """Host part of a ``Host`` header, without port or IPv6 brackets."""
+    try:
+        return (urlsplit("//" + host_header).hostname or "").lower()
+    except ValueError:
+        return ""
+
+
+def _tsa_url_problem(url: str) -> Optional[str]:
+    """Why ``url`` may not be used as a TSA from the web UI, or ``None`` if it is fine.
+
+    The web UI only talks to public http(s) servers, so it cannot be used to probe the local
+    network (the CLI has no such restriction: the user runs it on their own behalf).
+    """
+    parts = urlsplit(url)
+    if parts.scheme not in ("http", "https") or not parts.hostname:
+        return t("La URL de la TSA debe ser http(s).")
+    try:
+        addresses = {info[4][0] for info in socket.getaddrinfo(parts.hostname, parts.port or 80)}
+    except (OSError, UnicodeError):
+        return t("No se puede resolver la TSA {url}.", url=url)
+    for address in addresses:
+        ip = ipaddress.ip_address(address.split("%")[0])
+        if not ip.is_global:
+            return t("La TSA {url} apunta a una dirección no pública.", url=url)
+    return None
+
+
+def create_app(allowed_hosts: Optional[Set[str]] = None) -> Flask:
+    """Crea y configura la aplicación Flask de Notary.
+
+    ``allowed_hosts`` are the ``Host`` names the server answers to (default: loopback only), which
+    stops DNS rebinding. State-changing requests also need the per-process token that only the
+    page served by this app knows, so other websites cannot drive the API from the user's browser.
+    """
+    hosts = set(LOOPBACK_HOSTS if allowed_hosts is None else allowed_hosts)
+    session_token = secrets.token_urlsafe(32)
     base_dir = Path(__file__).resolve().parent
     template_dir = base_dir / "templates"
     static_dir = base_dir / "static"
@@ -64,18 +107,39 @@ def create_app() -> Flask:
     )
     app.config["MAX_CONTENT_LENGTH"] = 64 * 1024 * 1024  # 64 MB máximo
 
+    @app.before_request
+    def guard_request():
+        if "*" not in hosts and _host_name(request.host) not in hosts:
+            abort(403, description=t("Host no permitido."))
+        if request.method == "POST":
+            supplied = request.headers.get(TOKEN_HEADER, "")
+            if not secrets.compare_digest(supplied, session_token):
+                abort(403, description=t("Falta el token de sesión o no es válido."))
+
+    @app.after_request
+    def security_headers(response):
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        response.headers.setdefault("X-Frame-Options", "DENY")
+        response.headers.setdefault("Referrer-Policy", "no-referrer")
+        response.headers.setdefault("Cache-Control", "no-store")
+        return response
+
+    @app.errorhandler(403)
+    def forbidden(error):
+        return jsonify({"error": error.description}), 403
+
     @app.route("/")
     def index():
-        return render_template("index.html")
+        return render_template("index.html", session_token=session_token)
 
     @app.route("/api/verify", methods=["POST"])
     def api_verify():
         if "proof_file" not in request.files:
-            return jsonify({"error": "No se ha proporcionado el archivo de firma (.csig o PDF)."}), 400
+            return jsonify({"error": t("No se ha proporcionado el archivo de firma (.csig o PDF).")}), 400
 
         proof_file = request.files["proof_file"]
         if not proof_file.filename:
-            return jsonify({"error": "Nombre de archivo de firma no válido."}), 400
+            return jsonify({"error": t("Nombre de archivo de firma no válido.")}), 400
 
         proof_bytes = proof_file.read()
 
@@ -113,11 +177,11 @@ def create_app() -> Flask:
     @app.route("/api/sign", methods=["POST"])
     def api_sign():
         if "document_file" not in request.files:
-            return jsonify({"error": "No se ha adjuntado el documento para firmar."}), 400
+            return jsonify({"error": t("No se ha adjuntado el documento para firmar.")}), 400
 
         doc_file = request.files["document_file"]
         if not doc_file.filename:
-            return jsonify({"error": "Nombre de documento no válido."}), 400
+            return jsonify({"error": t("Nombre de documento no válido.")}), 400
 
         file_bytes = doc_file.read()
         fmt = request.form.get("format", "detached")
@@ -133,24 +197,28 @@ def create_app() -> Flask:
             use_test_certs = True
         elif signer_type == "software":
             if "key_file" not in request.files or "cert_file" not in request.files:
-                return jsonify({"error": "Faltan la clave privada (.key) o el certificado (.crt)."}), 400
+                return jsonify({"error": t("Faltan la clave privada (.key) o el certificado (.crt).")}), 400
             kf = request.files["key_file"]
             cf = request.files["cert_file"]
             if not kf.filename or not cf.filename:
-                return jsonify({"error": "Ficheros de clave o certificado no válidos."}), 400
+                return jsonify({"error": t("Ficheros de clave o certificado no válidos.")}), 400
             key_bytes = kf.read()
             cert_bytes = cf.read()
         elif signer_type == "dnie":
             use_dnie = True
             pin = request.form.get("pin", "").strip() or None
         else:
-            return jsonify({"error": f"Tipo de firmante desconocido: {signer_type}"}), 400
+            return jsonify({"error": t("Tipo de firmante desconocido: {signer_type}", signer_type=signer_type)}), 400
 
         ts_type = request.form.get("timestamp_type", "default")
         no_timestamp = ts_type == "none"
         tsa_urls = None
         if ts_type == "custom":
             custom_urls = request.form.get("custom_tsa", "").split()
+            for custom_url in custom_urls:
+                problem = _tsa_url_problem(custom_url)
+                if problem:
+                    return jsonify({"error": problem}), 400
             if custom_urls:
                 tsa_urls = custom_urls
 
@@ -189,19 +257,19 @@ def create_app() -> Flask:
         else:
             return jsonify({
                 "success": False,
-                "error": res.get("error", "Error generando la firma."),
+                "error": res.get("error", t("Error generando la firma.")),
                 "log": res.get("log", ""),
             }), 400
 
     @app.route("/api/cosign", methods=["POST"])
     def api_cosign():
         if "proof_file" not in request.files or "document_file" not in request.files:
-            return jsonify({"error": "Debes adjuntar la firma previa (.csig) y el documento original."}), 400
+            return jsonify({"error": t("Debes adjuntar la firma previa (.csig) y el documento original.")}), 400
 
         p_file = request.files["proof_file"]
         d_file = request.files["document_file"]
         if not p_file.filename or not d_file.filename:
-            return jsonify({"error": "Ficheros no válidos."}), 400
+            return jsonify({"error": t("Ficheros no válidos.")}), 400
 
         proof_bytes = p_file.read()
         file_bytes = d_file.read()
@@ -217,7 +285,7 @@ def create_app() -> Flask:
             use_test_certs = True
         elif signer_type == "software":
             if "key_file" not in request.files or "cert_file" not in request.files:
-                return jsonify({"error": "Faltan la clave privada (.key) o el certificado (.crt)."}), 400
+                return jsonify({"error": t("Faltan la clave privada (.key) o el certificado (.crt).")}), 400
             key_bytes = request.files["key_file"].read()
             cert_bytes = request.files["cert_file"].read()
         elif signer_type == "dnie":
@@ -229,6 +297,10 @@ def create_app() -> Flask:
         tsa_urls = None
         if ts_type == "custom":
             custom_urls = request.form.get("custom_tsa", "").split()
+            for custom_url in custom_urls:
+                problem = _tsa_url_problem(custom_url)
+                if problem:
+                    return jsonify({"error": problem}), 400
             if custom_urls:
                 tsa_urls = custom_urls
 
@@ -267,7 +339,7 @@ def create_app() -> Flask:
         else:
             return jsonify({
                 "success": False,
-                "error": res.get("error", "Error generando la co-firma."),
+                "error": res.get("error", t("Error generando la co-firma.")),
                 "log": res.get("log", ""),
             }), 400
 
@@ -278,16 +350,14 @@ def create_app() -> Flask:
             item = DOWNLOAD_CACHE.get(token)
 
         if not item:
-            abort(404, description="El enlace de descarga no existe o ha caducado.")
+            abort(404, description=t("El enlace de descarga no existe o ha caducado."))
 
         filename, data, mime_type, _ = item
-        return Response(
-            data,
+        return send_file(
+            io.BytesIO(data),
             mimetype=mime_type,
-            headers={
-                "Content-Disposition": f'attachment; filename="{filename}"',
-                "Content-Length": str(len(data)),
-            },
+            as_attachment=True,
+            download_name=filename,
         )
 
     @app.route("/api/download/test-ca")
@@ -319,11 +389,15 @@ def create_app() -> Flask:
 
 def run_web(host: str = "127.0.0.1", port: int = 5000, open_browser: bool = True) -> int:
     """Inicia el servidor web interactivo de Notary."""
-    app = create_app()
+    if host in _WILDCARD_HOSTS:
+        allowed: Set[str] = {"*"}
+    else:
+        allowed = set(LOOPBACK_HOSTS) | {host.lower()}
+    app = create_app(allowed)
     url = f"http://{host}:{port}"
     print("=" * 70)
-    print(f" NOTARY WEB — Interfaz gráfica iniciada en {url}")
-    print(" Pulsa Ctrl+C para detener el servidor.")
+    print(t(" NOTARY WEB — Interfaz gráfica iniciada en {url}", url=url))
+    print(t(" Pulsa Ctrl+C para detener el servidor."))
     print("=" * 70)
 
     if open_browser:
@@ -337,10 +411,10 @@ def run_web(host: str = "127.0.0.1", port: int = 5000, open_browser: bool = True
         app.run(host=host, port=port, debug=False)
         return 0
     except (KeyboardInterrupt, SystemExit):
-        print("\nServidor detenido.")
+        print("\n" + t("Servidor detenido."))
         return 0
     except Exception as e:
-        print(f"\n[!] Error iniciando servidor web: {e}")
+        print("\n" + t("[!] Error iniciando servidor web: {error}", error=e))
         return 1
 
 

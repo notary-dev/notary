@@ -7,6 +7,8 @@ from typing import Callable, List, Tuple
 import requests
 from asn1crypto import core, tsp
 
+from notary.i18n import t
+
 DEFAULT_TSA_URLS = [
     # ACCV primero: es la única de la lista cuyo sello VALIDe admite.
     "http://tss.accv.es:8318/tsa",
@@ -58,23 +60,23 @@ def parse_response(response_der: bytes, imprint: bytes, nonce: int) -> bytes:
         status_info = core.load(response_der)[0]
         status = tsp.PKIStatusInfo.load(status_info.dump())["status"].native
         if status not in ("granted", "granted_with_mods"):
-            raise TimestampError(f"la TSA ha respondido con estado '{status}'")
+            raise TimestampError(t("la TSA ha respondido con estado '{status}'", status=status))
 
         token = tsp.TimeStampResp.load(response_der)["time_stamp_token"]
         tst_info = token["content"]["encap_content_info"]["content"].parsed
         stamped = tst_info["message_imprint"]
         algorithm = stamped["hash_algorithm"]["algorithm"].native
         if algorithm != "sha256":
-            raise TimestampError(f"el sello usa {algorithm}, no sha256")
+            raise TimestampError(t("el sello usa {algorithm}, no sha256", algorithm=algorithm))
         if stamped["hashed_message"].native != imprint:
-            raise TimestampError("el sello no corresponde al valor de firma enviado")
+            raise TimestampError(t("el sello no corresponde al valor de firma enviado"))
         if tst_info["nonce"].native != nonce:
-            raise TimestampError("el nonce de la respuesta no coincide con el enviado")
+            raise TimestampError(t("el nonce de la respuesta no coincide con el enviado"))
         return token.dump()
     except TimestampError:
         raise
     except Exception as error:
-        raise TimestampError(f"respuesta de la TSA mal formada ({error})")
+        raise TimestampError(t("respuesta de la TSA mal formada ({error})", error=error))
 
 
 def request_timestamp(
@@ -103,8 +105,8 @@ def request_timestamp(
             reply.raise_for_status()
             token = parse_response(reply.content, imprint, nonce)
         except (requests.RequestException, TimestampError) as error:
-            log(f"      {url}: fallo ({error})")
+            log(t("      {url}: fallo ({error})", url=url, error=error))
             failures.append(f"{url}: {error}")
             continue
         return token, url
-    raise TimestampError("ninguna TSA ha dado un sello: " + "; ".join(failures))
+    raise TimestampError(t("ninguna TSA ha dado un sello: ") + "; ".join(failures))
