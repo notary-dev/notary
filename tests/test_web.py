@@ -1,12 +1,29 @@
 """Pruebas automáticas de la interfaz web de Notary (rutas Flask, API de firma y verificación)."""
 
+import contextlib
 import io
 import re
+import sys
+import tempfile
 import unittest
 from pathlib import Path
 
 from notary.web.app import create_app
 from notary.web.services import _web_result, ensure_test_certs
+from tools import generate_test_ca
+
+
+def _second_signer():
+    """Key and certificate of a second signer, generated fresh (nothing cached is needed)."""
+    with tempfile.TemporaryDirectory() as tmp:
+        old_argv = sys.argv
+        sys.argv = ["generate_test_ca", "--output-dir", tmp]
+        try:
+            with contextlib.redirect_stdout(io.StringIO()):
+                generate_test_ca.main()
+        finally:
+            sys.argv = old_argv
+        return (Path(tmp) / "short_signer.key").read_bytes(), (Path(tmp) / "short_signer.crt").read_bytes()
 
 
 class WebInterfaceTests(unittest.TestCase):
@@ -176,8 +193,7 @@ class WebInterfaceTests(unittest.TestCase):
         csig_bytes = self.client.get(f"/api/download/{csig_token}").data
 
         # Co-firmar con un segundo firmante distinto (short_signer)
-        second_key = Path("tools/test_certs/short_signer.key").read_bytes()
-        second_cert = Path("tools/test_certs/short_signer.crt").read_bytes()
+        second_key, second_cert = _second_signer()
 
         cosign_res = self.client.post(
             "/api/cosign",
