@@ -1,13 +1,14 @@
-"""Generador de pruebas válidas y defectuosas (lote de pruebas conocidas) para Notary."""
+"""Generator of valid and faulty proofs (known-answer test set) for Notary."""
 
 import argparse
 import json
-from datetime import datetime, timedelta, timezone
+from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from pathlib import Path
-from typing import Callable, Dict, List, Optional, Tuple
 
-from asn1crypto import cms, core, tsp, x509 as asn1_x509
+from asn1crypto import cms, core, tsp
+from asn1crypto import x509 as asn1_x509
 from cryptography import x509 as crypto_x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import padding
@@ -24,7 +25,7 @@ def _build_custom_tsa_token(
     tsa_key,
     asn1_tsa_cert: asn1_x509.Certificate,
 ) -> cms.ContentInfo:
-    """Construye un TimeStampToken CMS SignedData sobre ``imprint``."""
+    """Builds a CMS SignedData TimeStampToken over ``imprint``."""
     tst_info = tsp.TSTInfo(
         {
             "version": "v1",
@@ -86,7 +87,7 @@ def _build_custom_tsa_token(
 
 
 def convert_detached_to_attached(proof_bytes: bytes, content_bytes: bytes) -> bytes:
-    """Convierte una firma CAdES detached válida en attached sin invalidar firma ni sello."""
+    """Converts a valid detached CAdES signature to attached without invalidating the signature or timestamp."""
     content_info = cms.ContentInfo.load(proof_bytes)
     signed_data = content_info["content"]
     signed_data["encap_content_info"]["content"] = core.OctetString(content_bytes)
@@ -95,8 +96,8 @@ def convert_detached_to_attached(proof_bytes: bytes, content_bytes: bytes) -> by
 
 def forge_modified_document(
     proof_bytes: bytes, content_bytes: bytes
-) -> Tuple[bytes, bytes]:
-    """Defecto 1: altera un byte del documento después de haber sido firmado."""
+) -> tuple[bytes, bytes]:
+    """Defect 1: alters one byte of the document after it was signed."""
     if not content_bytes:
         tampered = b"X"
     else:
@@ -109,7 +110,7 @@ def forge_timestamp_over_document(
     content_bytes: bytes,
     tsa_token_builder: Callable[[bytes], bytes],
 ) -> bytes:
-    """Defecto 2: reemplaza el sello por uno calculado sobre el documento en vez de la firma."""
+    """Defect 2: replaces the timestamp with one computed over the document instead of the signature."""
     content_info = cms.ContentInfo.load(proof_bytes)
     signer_info = content_info["content"]["signer_infos"][0]
     bad_token = cms.ContentInfo.load(tsa_token_builder(content_bytes))
@@ -127,7 +128,7 @@ def forge_timestamp_over_document(
 
 
 def forge_swapped_timestamp(proof_bytes: bytes, other_token_der: bytes) -> bytes:
-    """Defecto 3: sustituye el TimeStampToken por el de otra firma distinta."""
+    """Defect 3: replaces the TimeStampToken with the one from a different signature."""
     content_info = cms.ContentInfo.load(proof_bytes)
     signer_info = content_info["content"]["signer_infos"][0]
     other_token = cms.ContentInfo.load(other_token_der)
@@ -145,7 +146,7 @@ def forge_swapped_timestamp(proof_bytes: bytes, other_token_der: bytes) -> bytes
 
 
 def forge_tampered_signing_time(proof_bytes: bytes) -> bytes:
-    """Defecto 4: modifica signingTime en signedAttrs sin volver a calcular la firma RSA."""
+    """Defect 4: modifies signingTime in signedAttrs without recomputing the RSA signature."""
     content_info = cms.ContentInfo.load(proof_bytes)
     signer_info = content_info["content"]["signer_infos"][0]
     for attr in signer_info["signed_attrs"]:
@@ -153,10 +154,10 @@ def forge_tampered_signing_time(proof_bytes: bytes) -> bytes:
             attr["values"] = [
                 cms.Time(
                     name="utc_time",
-                    value=datetime(2019, 1, 1, 0, 0, 0, tzinfo=timezone.utc),
+                    value=datetime(2019, 1, 1, 0, 0, 0, tzinfo=UTC),
                 )
             ]
-    # Forzamos re-serialización de signed_attrs alterado.
+    # Force re-serialization of the altered signed_attrs.
     signer_info["signed_attrs"] = cms.CMSAttributes(list(signer_info["signed_attrs"]))
     return content_info.dump(force=True)
 
@@ -164,7 +165,7 @@ def forge_tampered_signing_time(proof_bytes: bytes) -> bytes:
 def forge_mismatched_signing_cert_v2(
     proof_bytes: bytes, replacement_cert: asn1_x509.Certificate
 ) -> bytes:
-    """Defecto 5: sustituye el certificado del firmante manteniendo el signingCertificateV2 original."""
+    """Defect 5: replaces the signer's certificate while keeping the original signingCertificateV2."""
     content_info = cms.ContentInfo.load(proof_bytes)
     signed_data = content_info["content"]
     signed_data["certificates"] = [
@@ -180,14 +181,14 @@ def forge_mismatched_signing_cert_v2(
 
 
 def forge_truncated_proof(proof_bytes: bytes, cut_bytes: int = 40) -> bytes:
-    """Defecto 6: trunca el final del archivo .csig para producir un DER incompleto."""
+    """Defect 6: truncates the end of the .csig file to produce an incomplete DER."""
     if len(proof_bytes) <= cut_bytes:
         return proof_bytes[: max(1, len(proof_bytes) // 2)]
     return proof_bytes[:-cut_bytes]
 
 
 def _create_ephemeral_untrusted_tsa(now: datetime):
-    """Crea en memoria una TSA cuya CA no forma parte de los --trust del verificador."""
+    """Creates in memory a TSA whose CA is not part of the verifier's --trust."""
     ca_key = generate_test_ca.generate_private_key()
     ca_name = crypto_x509.Name(
         [
@@ -251,26 +252,26 @@ def generate_pair_exchange_set(
     output_dir: Path,
     base_proof_bytes: bytes,
     base_content_bytes: bytes,
-    second_valid_proof_bytes: Optional[bytes] = None,
-    second_valid_content_bytes: Optional[bytes] = None,
-) -> List[Dict[str, str]]:
-    """Genera las 6 pruebas del lote de pruebas (2 válidas y 4 defectuosas) y su Answer Key.
+    second_valid_proof_bytes: bytes | None = None,
+    second_valid_content_bytes: bytes | None = None,
+) -> list[dict[str, str]]:
+    """Generates the 6 proofs of the test set (2 valid and 4 faulty) and their Answer Key.
 
-    A partir de una prueba real ``base_proof_bytes`` (por ejemplo, firmada con el DNIe y
-    una TSA pública), construye las 6 pruebas sin necesidad de volver a introducir el PIN:
-      - proof_01: Firma CAdES-T detached original intacta -> VALID
-      - proof_02: Segunda firma válida (o conversión CAdES-T attached de la base) -> VALID
-      - proof_03: Documento alterado después de firmar (messageDigest no coincide) -> INVALID
-      - proof_04: Sello de tiempo calculado sobre el documento en vez de la firma -> INVALID
-      - proof_05: Sello de tiempo emitido por una TSA cuya raíz no es de confianza -> INDETERMINATE
-      - proof_06: Archivo .csig truncado / corrupto -> INVALID
+    From a real proof ``base_proof_bytes`` (for example, signed with the DNIe and
+    a public TSA), builds the 6 proofs without needing to enter the PIN again:
+      - proof_01: original detached CAdES-T signature intact -> VALID
+      - proof_02: second valid signature (or attached CAdES-T conversion of the base) -> VALID
+      - proof_03: document altered after signing (messageDigest does not match) -> INVALID
+      - proof_04: timestamp computed over the document instead of the signature -> INVALID
+      - proof_05: timestamp issued by a TSA whose root is not trusted -> INDETERMINATE
+      - proof_06: truncated / corrupt .csig file -> INVALID
     """
     output_dir.mkdir(parents=True, exist_ok=True)
-    now = datetime.now(timezone.utc).replace(microsecond=0)
+    now = datetime.now(UTC).replace(microsecond=0)
     untrusted_key, untrusted_tsa_cert = _create_ephemeral_untrusted_tsa(now)
 
-    # Extraer el certificado de la TSA original si existe para o bien reutilizar estructura,
-    # o usar la clave efímera en proof_04 (el fallo de imprint se detecta antes que la cadena).
+    # Extract the original TSA certificate if it exists, either to reuse the structure,
+    # or use the ephemeral key in proof_04 (the imprint failure is detected before the chain).
     def _doc_stamp_builder(doc_bytes: bytes) -> bytes:
         tok = _build_custom_tsa_token(
             sha256(doc_bytes).digest(), now, untrusted_key, untrusted_tsa_cert
@@ -293,9 +294,9 @@ def generate_pair_exchange_set(
         )
         return ci.dump()
 
-    entries: List[Dict[str, str]] = []
+    entries: list[dict[str, str]] = []
 
-    # Prueba 1: Válida (detached)
+    # Proof 1: Valid (detached)
     p1_doc = output_dir / "proof_01.txt"
     p1_sig = output_dir / "proof_01.txt.csig"
     p1_doc.write_bytes(base_content_bytes)
@@ -310,7 +311,7 @@ def generate_pair_exchange_set(
         }
     )
 
-    # Prueba 2: Válida (segunda firma o versión attached de la firma válida)
+    # Proof 2: Valid (second signature or attached version of the valid signature)
     if second_valid_proof_bytes is not None:
         p2_sig = output_dir / "proof_02.txt.csig"
         p2_sig.write_bytes(second_valid_proof_bytes)
@@ -344,7 +345,7 @@ def generate_pair_exchange_set(
             }
         )
 
-    # Prueba 3: Defectuosa #1 — Documento modificado tras la firma
+    # Proof 3: Faulty #1 — Document modified after signing
     p3_bytes, p3_tampered_doc = forge_modified_document(
         base_proof_bytes, base_content_bytes
     )
@@ -362,7 +363,7 @@ def generate_pair_exchange_set(
         }
     )
 
-    # Prueba 4: Defectuosa #2 — Sello de tiempo calculado sobre el documento, no sobre la firma
+    # Proof 4: Faulty #2 — Timestamp computed over the document, not over the signature
     p4_doc = output_dir / "proof_04.txt"
     p4_sig = output_dir / "proof_04.txt.csig"
     p4_doc.write_bytes(base_content_bytes)
@@ -381,7 +382,7 @@ def generate_pair_exchange_set(
         }
     )
 
-    # Prueba 5: Defectuosa #3 — Sello de tiempo de una TSA no confiable (fuera de --trust)
+    # Proof 5: Faulty #3 — Timestamp from an untrusted TSA (outside --trust)
     p5_doc = output_dir / "proof_05.txt"
     p5_sig = output_dir / "proof_05.txt.csig"
     p5_doc.write_bytes(base_content_bytes)
@@ -396,7 +397,7 @@ def generate_pair_exchange_set(
         }
     )
 
-    # Prueba 6: Defectuosa #4 — Archivo .csig truncado / mal formado
+    # Proof 6: Faulty #4 — Truncated / malformed .csig file
     p6_doc = output_dir / "proof_06.txt"
     p6_sig = output_dir / "proof_06.txt.csig"
     p6_doc.write_bytes(base_content_bytes)
@@ -411,7 +412,7 @@ def generate_pair_exchange_set(
         }
     )
 
-    # Guardar Answer Key en JSON y Markdown
+    # Save Answer Key in JSON and Markdown
     (output_dir / "answer_key.json").write_text(
         json.dumps(entries, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
     )
@@ -434,7 +435,7 @@ def generate_pair_exchange_set(
     return entries
 
 
-def main(argv: Optional[List[str]] = None) -> int:
+def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="Genera las 6 pruebas del lote de pruebas (2 válidas y 4 defectuosas) y su Answer Key."
     )
@@ -478,7 +479,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     if args.self_test:
         certs_dir = args.output_dir / "test_ca"
         certs_dir.mkdir(parents=True, exist_ok=True)
-        now = datetime.now(timezone.utc).replace(microsecond=0)
+        now = datetime.now(UTC).replace(microsecond=0)
         ca_key = generate_test_ca.generate_private_key()
         ca_cert = generate_test_ca.create_ca_certificate(ca_key, now)
         generate_test_ca.save_certificate(ca_cert, certs_dir / "test_ca.crt")

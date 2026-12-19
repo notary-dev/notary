@@ -5,7 +5,7 @@ import sys
 import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from hashlib import sha256
 from pathlib import Path
 from unittest import mock
@@ -38,7 +38,7 @@ def fake_tsa_reply(request_der, status="granted", imprint=None, nonce=None):
                 "hashed_message": stamped,
             },
             "serial_number": 1,
-            "gen_time": datetime(2026, 11, 3, 10, 42, 7, tzinfo=timezone.utc),
+            "gen_time": datetime(2026, 11, 3, 10, 42, 7, tzinfo=UTC),
             "nonce": echoed,
         }
     )

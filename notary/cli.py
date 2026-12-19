@@ -3,13 +3,12 @@
 import argparse
 import contextlib
 import sys
-from typing import List, Optional
 
 from notary import i18n
 from notary.i18n import t
 
 
-def _language_from_argv(argv: List[str]) -> Optional[str]:
+def _language_from_argv(argv: list[str]) -> str | None:
     """Find ``--lang`` before parsing: the help texts are built in that language."""
     for index, arg in enumerate(argv):
         if arg == "--":
@@ -250,11 +249,11 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def main(args: Optional[List[str]] = None) -> int:
+def main(args: list[str] | None = None) -> int:
     argv = list(sys.argv[1:] if args is None else args)
     requested = _language_from_argv(argv)
     if requested in i18n.SUPPORTED_LANGUAGES:
-        language_scope = i18n.use_language(requested)
+        language_scope: contextlib.AbstractContextManager = i18n.use_language(requested)
     else:
         # No --lang (or an invalid one, which argparse rejects below): keep the
         # language already in force (NOTARY_LANG, or English).
@@ -263,7 +262,7 @@ def main(args: Optional[List[str]] = None) -> int:
         return _main(argv)
 
 
-def _main(argv: List[str]) -> int:
+def _main(argv: list[str]) -> int:
     parser = build_parser()
     parsed_args = parser.parse_args(argv)
 

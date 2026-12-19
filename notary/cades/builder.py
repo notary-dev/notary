@@ -1,18 +1,18 @@
-"""Construye una firma CMS/CAdES-BES usando el firmante proporcionado."""
+"""Builds a CMS/CAdES-BES signature using the given signer."""
 
-from datetime import datetime, timezone
+from collections.abc import Callable
+from datetime import UTC, datetime
 from hashlib import sha256
-from typing import Callable, List, Optional
 
 from asn1crypto import cms, core, tsp
 
-from notary.cades import ltv as _ltv  # noqa: F401  (registra los atributos CAdES-LT al importar)
+from notary.cades import ltv as _ltv  # noqa: F401  (registers the CAdES-LT attributes on import)
 from notary.i18n import t
 from notary.signer.base import Signer
 
 
 def _signing_certificate_v2_attribute(certificate: core.Asn1Value) -> cms.CMSAttribute:
-    """Crea el atributo que vincula los atributos firmados al certificado (RFC 5035)."""
+    """Creates the attribute that binds the signed attributes to the certificate (RFC 5035)."""
     certificate_hash = sha256(certificate.dump()).digest()
     signing_certificate = tsp.SigningCertificateV2(
         {"certs": [{"cert_hash": certificate_hash}]}
@@ -25,14 +25,14 @@ def _signing_certificate_v2_attribute(certificate: core.Asn1Value) -> cms.CMSAtt
 def _build_signer_info(
     content: bytes,
     signer: Signer,
-    timestamper: Optional[Callable[[bytes], bytes]],
-    ltv_provider: Optional[Callable[[], List[cms.CMSAttribute]]],
+    timestamper: Callable[[bytes], bytes] | None,
+    ltv_provider: Callable[[], list[cms.CMSAttribute]] | None,
     include_signing_time: bool = True,
 ) -> cms.SignerInfo:
-    """Crea el ``SignerInfo`` de un firmante: atributos firmados, firma y sello."""
+    """Creates the ``SignerInfo`` of a signer: signed attributes, signature and timestamp."""
     certificate = signer.get_certificate()
     document_digest = sha256(content).digest()
-    signing_time = datetime.now(timezone.utc).replace(microsecond=0)
+    signing_time = datetime.now(UTC).replace(microsecond=0)
 
     attributes = [
         cms.CMSAttribute({"type": "content_type", "values": ["data"]}),
@@ -50,7 +50,7 @@ def _build_signer_info(
     attributes.append(_signing_certificate_v2_attribute(certificate))
     signed_attributes = cms.CMSAttributes(attributes)
 
-    # CMS firma SignedAttrs codificado como SET OF (0x31), no como [0] (0xa0).
+    # CMS signs SignedAttrs encoded as SET OF (0x31), not as [0] (0xa0).
     signed_attributes_der = signed_attributes.dump(force=True)
     if not signed_attributes_der.startswith(b"\x31"):
         raise ValueError(t("Los atributos firmados no tienen la codificación DER SET OF esperada."))
@@ -71,7 +71,7 @@ def _build_signer_info(
         "signature": signature,
     }
     if timestamper is not None:
-        # El sello cubre el valor de firma (RFC 3161 sobre SignerInfo.signature).
+        # The timestamp covers the signature value (RFC 3161 over SignerInfo.signature).
         token = cms.ContentInfo.load(timestamper(signature))
         unsigned_attributes = [
             cms.CMSAttribute(
@@ -91,20 +91,20 @@ def build_cades_bes(
     content: bytes,
     signer: Signer,
     detached: bool = True,
-    timestamper: Optional[Callable[[bytes], bytes]] = None,
-    ltv_provider: Optional[Callable[[], List[cms.CMSAttribute]]] = None,
+    timestamper: Callable[[bytes], bytes] | None = None,
+    ltv_provider: Callable[[], list[cms.CMSAttribute]] | None = None,
     include_signing_time: bool = True,
 ) -> bytes:
-    """Devuelve CMS SignedData DER con una firma CAdES de un solo firmante.
+    """Returns CMS SignedData DER with a single-signer CAdES signature.
 
-    Con ``detached=True`` el contenido original no se incluye en el resultado.
-    Sin ``timestamper`` el resultado es CAdES-BES. Si se indica, recibe el valor
-    de firma y devuelve el token RFC 3161 (ContentInfo DER) que se añade como
-    atributo no firmado ``signatureTimeStampToken``: el resultado es CAdES-T.
-    Si además se indica ``ltv_provider``, se llama después del sello y devuelve
-    los atributos no firmados con la cadena y el OCSP (CAdES-LT, ver ``ltv.py``).
-    ``include_signing_time=False`` omite ``signingTime``: PAdES lleva la fecha
-    declarada en ``/M`` del diccionario de firma, no dentro del CMS.
+    With ``detached=True`` the original content is not included in the result.
+    Without ``timestamper`` the result is CAdES-BES. If given, it receives the signature value
+    and returns the RFC 3161 token (ContentInfo DER), which is added as the
+    unsigned attribute ``signatureTimeStampToken``: the result is CAdES-T.
+    If ``ltv_provider`` is also given, it is called after the timestamp and returns
+    the unsigned attributes with the chain and OCSP (CAdES-LT, see ``ltv.py``).
+    ``include_signing_time=False`` omits ``signingTime``: PAdES carries the date
+    declared in ``/M`` of the signature dictionary, not inside the CMS.
     """
     if ltv_provider is not None and timestamper is None:
         raise ValueError(t("la evidencia LTV exige un sello de tiempo previo (CAdES-T)"))
@@ -129,8 +129,8 @@ def build_cades_bes(
     content_info = cms.ContentInfo(
         {"content_type": "signed_data", "content": signed_data}
     )
-    # Usamos dump() sin force=True para conservar intactos los bytes DER del
-    # certificado y del token de la TSA y evitar re-serializaciones recursivas.
+    # We use dump() without force=True to keep the DER bytes of the
+    # certificate and of the TSA token intact and avoid recursive re-serializations.
     return content_info.dump()
 
 
@@ -138,13 +138,13 @@ def add_parallel_signature(
     proof_bytes: bytes,
     content: bytes,
     signer: Signer,
-    timestamper: Optional[Callable[[bytes], bytes]] = None,
-    ltv_provider: Optional[Callable[[], List[cms.CMSAttribute]]] = None,
+    timestamper: Callable[[bytes], bytes] | None = None,
+    ltv_provider: Callable[[], list[cms.CMSAttribute]] | None = None,
 ) -> bytes:
-    """Añade a una firma existente una segunda firma en paralelo (otro ``SignerInfo``).
+    """Adds a second, parallel signature (another ``SignerInfo``) to an existing signature.
 
-    Cada firmante firma el documento por su cuenta y lleva su propio sello; las
-    firmas anteriores se conservan byte a byte, así que siguen verificando.
+    Each signer signs the document on its own and carries its own timestamp; the
+    previous signatures are kept byte for byte, so they still verify.
     """
     if ltv_provider is not None and timestamper is None:
         raise ValueError(t("la evidencia LTV exige un sello de tiempo previo (CAdES-T)"))

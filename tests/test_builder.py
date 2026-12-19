@@ -2,14 +2,14 @@
 
 import io
 import tempfile
-from contextlib import redirect_stdout
 import unittest
+from contextlib import redirect_stdout
 from hashlib import sha256
 from pathlib import Path
 
 from asn1crypto import cms
 from cryptography import x509 as crypto_x509
-from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import padding
 
 from notary.cades.builder import build_cades_bes

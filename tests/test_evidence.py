@@ -1,7 +1,7 @@
 """Pruebas de la cadena de emisores para CAdES-LT."""
 
 import unittest
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import requests
 from asn1crypto import x509 as asn1_x509
@@ -20,7 +20,7 @@ def _name(common_name):
 
 
 def _issue(subject, issuer, key, issuer_key, aia_url=None):
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     builder = (
         crypto_x509.CertificateBuilder()
         .subject_name(_name(subject))

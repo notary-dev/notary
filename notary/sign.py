@@ -1,13 +1,15 @@
-"""Comando ``sign``: firma un archivo con CAdES y, salvo --no-timestamp, lo sella."""
+"""``sign`` command: signs a file with CAdES and, unless --no-timestamp, timestamps it."""
 
 import sys
+from collections.abc import Callable
 from pathlib import Path
-from typing import Callable, List, Optional
+from typing import Any
 
 import PyKCS11
-from pypdf.errors import PyPdfError
-from asn1crypto import pem, x509 as asn1_x509
+from asn1crypto import pem
+from asn1crypto import x509 as asn1_x509
 from cryptography.exceptions import InvalidSignature
+from pypdf.errors import PyPdfError
 
 from notary.cades.builder import add_parallel_signature, build_cades_bes
 from notary.evidence import collect_ltv_attributes
@@ -18,9 +20,9 @@ from notary.signer.software_signer import SoftwareSigner
 from notary.tsa import DEFAULT_TSA_URLS, TimestampError, request_timestamp
 
 
-def load_certificates(paths: Optional[List[str]]) -> List[asn1_x509.Certificate]:
-    """Carga certificados PEM o DER indicados con --chain."""
-    certificates: List[asn1_x509.Certificate] = []
+def load_certificates(paths: list[str] | None) -> list[asn1_x509.Certificate]:
+    """Loads PEM or DER certificates given with --chain."""
+    certificates: list[asn1_x509.Certificate] = []
     for path in paths or []:
         raw = Path(path).read_bytes()
         if pem.detect(raw):
@@ -34,18 +36,18 @@ def load_certificates(paths: Optional[List[str]]) -> List[asn1_x509.Certificate]
 def run_sign(
     file: str,
     fmt: str = "detached",
-    tsa_urls: Optional[List[str]] = None,
-    out: Optional[str] = None,
-    key: Optional[str] = None,
-    cert: Optional[str] = None,
+    tsa_urls: list[str] | None = None,
+    out: str | None = None,
+    key: str | None = None,
+    cert: str | None = None,
     no_timestamp: bool = False,
-    module: Optional[str] = None,
+    module: str | None = None,
     ltv: bool = False,
-    chain: Optional[List[str]] = None,
-    base_proof: Optional[str] = None,
-    pin_provider: Optional[Callable[[], str]] = None,
+    chain: list[str] | None = None,
+    base_proof: str | None = None,
+    pin_provider: Callable[[], str] | None = None,
 ) -> int:
-    """Firma ``file``. Devuelve 0 si se ha escrito la prueba y distinto de 0 si no."""
+    """Signs ``file``. Returns 0 if the proof was written and non-zero otherwise."""
     if no_timestamp and tsa_urls:
         print(t("[!] --no-timestamp y --tsa son incompatibles."), file=sys.stderr)
         return 2
@@ -87,10 +89,11 @@ def run_sign(
         content = Path(file).read_bytes()
         extra_certs = load_certificates(chain)
         base_bytes = Path(base_proof).read_bytes() if base_proof else None
+        signer: Any
         if key and cert:
             signer = SoftwareSigner(key, cert)
         else:
-            kwargs = {}
+            kwargs: dict[str, Any] = {}
             if pin_provider is not None:
                 kwargs["pin_provider"] = pin_provider
             signer = PKCS11Signer(module_path=module, **kwargs)

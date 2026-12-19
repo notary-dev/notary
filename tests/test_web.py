@@ -289,6 +289,28 @@ class WebSecurityTests(unittest.TestCase):
             self.assertFalse(res.get_json()["success"], value)
 
 
+class PinGuardCardTests(unittest.TestCase):
+    """The PIN guard endpoints with a card present (simulated), which CI cannot have."""
+
+    def test_set_reset_and_read_use_the_guard_of_the_card(self):
+        import tempfile
+        from unittest import mock
+
+        from notary.pin_guard import PinGuard
+        from notary.web import services
+
+        with tempfile.TemporaryDirectory() as tmp:
+            guard = PinGuard(Path(tmp) / "pin.json")
+            info = {"token_info": {"serial": "ABC123"}}
+            with mock.patch.object(services, "PinGuard", return_value=guard), \
+                    mock.patch.object(services, "card_info_service", return_value=info):
+                self.assertEqual(services.pin_guard_service("set", 2)["failures"], 2)
+                self.assertEqual(guard.failed_attempts("ABC123"), 2)
+                self.assertEqual(services.pin_guard_service("get")["failures"], 2)
+                services.pin_guard_service("reset")
+                self.assertEqual(guard.failed_attempts("ABC123"), 0)
+
+
 class WebResultShapeTests(unittest.TestCase):
     """``_web_result`` turns a verify report into what the page shows."""
 

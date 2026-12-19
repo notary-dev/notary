@@ -1,7 +1,7 @@
-"""Genera una CA y certificados de prueba para desarrollar Notary sin el DNIe."""
+"""Generates a CA and test certificates to develop Notary without the DNIe."""
 
 import argparse
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from cryptography import x509
@@ -11,12 +11,12 @@ from cryptography.x509.oid import NameOID
 
 
 def generate_private_key() -> rsa.RSAPrivateKey:
-    """Crea una clave RSA de prueba de 2048 bits."""
+    """Creates a 2048-bit test RSA key."""
     return rsa.generate_private_key(public_exponent=65537, key_size=2048)
 
 
 def save_private_key(key: rsa.RSAPrivateKey, path: Path) -> None:
-    """Guarda la clave privada en PEM/PKCS#8 sin contraseña (solo para pruebas)."""
+    """Saves the private key in PEM/PKCS#8 without a password (for testing only)."""
     path.write_bytes(
         key.private_bytes(
             encoding=serialization.Encoding.PEM,
@@ -27,7 +27,7 @@ def save_private_key(key: rsa.RSAPrivateKey, path: Path) -> None:
 
 
 def save_certificate(certificate: x509.Certificate, path: Path) -> None:
-    """Guarda el certificado X.509 en formato PEM."""
+    """Saves the X.509 certificate in PEM format."""
     path.write_bytes(certificate.public_bytes(serialization.Encoding.PEM))
 
 
@@ -35,7 +35,7 @@ def create_ca_certificate(
     private_key: rsa.RSAPrivateKey,
     now: datetime,
 ) -> x509.Certificate:
-    """Crea un certificado raíz de prueba autofirmado."""
+    """Creates a self-signed test root certificate."""
     name = x509.Name(
         [
             x509.NameAttribute(NameOID.ORGANIZATION_NAME, "Notary Test"),
@@ -77,7 +77,7 @@ def create_signer_certificate(
     validity: timedelta,
     common_name: str,
 ) -> x509.Certificate:
-    """Crea un certificado de firmante emitido por la CA de prueba."""
+    """Creates a signer certificate issued by the test CA."""
     subject = x509.Name(
         [
             x509.NameAttribute(NameOID.ORGANIZATION_NAME, "Notary Test"),
@@ -133,7 +133,7 @@ def main() -> int:
         parser.error("--short-validity-minutes debe ser al menos 1.")
 
     args.output_dir.mkdir(parents=True, exist_ok=True)
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
 
     ca_private_key = generate_private_key()
     ca_certificate = create_ca_certificate(ca_private_key, now)

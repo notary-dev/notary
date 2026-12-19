@@ -1,9 +1,9 @@
-"""Cliente y verificador OCSP (RFC 6960) para comprobar la revocación de certificados."""
+"""OCSP client and verifier (RFC 6960) to check certificate revocation."""
 
 import os
-from datetime import datetime, timedelta, timezone
+from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
 from hashlib import sha1, sha256, sha384, sha512
-from typing import Callable, List, Optional, Tuple
 
 import requests
 from asn1crypto import x509 as asn1_x509
@@ -19,7 +19,7 @@ from notary.i18n import t
 _OCSP_REQUEST_TYPE = "application/ocsp-request"
 _OCSP_RESPONSE_TYPE = "application/ocsp-response"
 
-# Margen por relojes desajustados y duración máxima aceptada de una respuesta sin nextUpdate.
+# Clock-skew margin and maximum accepted lifetime of a response without nextUpdate.
 _CLOCK_SKEW = timedelta(minutes=5)
 _MAX_AGE_WITHOUT_NEXT_UPDATE = timedelta(hours=24)
 
@@ -32,26 +32,26 @@ _HASH_BY_NAME = {
 
 
 class OcspInvalid(Exception):
-    """El certificado está revocado o la respuesta OCSP es criptográficamente inválida."""
+    """The certificate is revoked or the OCSP response is cryptographically invalid."""
 
 
 class OcspIndeterminate(Exception):
-    """No se ha podido obtener un estado OCSP concluyente (red caída, UNKNOWN, etc.)."""
+    """No conclusive OCSP status could be obtained (network down, UNKNOWN, etc.)."""
 
 
-def extract_ocsp_urls(cert: asn1_x509.Certificate) -> List[str]:
-    """Extrae las URLs de OCSP de la extensión Authority Information Access (AIA)."""
+def extract_ocsp_urls(cert: asn1_x509.Certificate) -> list[str]:
+    """Extracts the OCSP URLs from the Authority Information Access (AIA) extension."""
     return list(cert.ocsp_urls)
 
 
 def build_ocsp_request(
     signer_cert: asn1_x509.Certificate,
     issuer_cert: asn1_x509.Certificate,
-    nonce: Optional[bytes] = None,
+    nonce: bytes | None = None,
 ) -> bytes:
-    """Construye una petición OCSP DER para ``signer_cert`` emitido por ``issuer_cert``.
+    """Builds a DER OCSP request for ``signer_cert`` issued by ``issuer_cert``.
 
-    Con ``nonce`` lo añade como extensión (RFC 6960 §4.4.1) para evitar repeticiones.
+    With ``nonce`` it is added as an extension (RFC 6960 §4.4.1) to prevent replays.
     """
     crypto_signer = crypto_x509.load_der_x509_certificate(signer_cert.dump())
     crypto_issuer = crypto_x509.load_der_x509_certificate(issuer_cert.dump())
@@ -66,9 +66,9 @@ def _verify_raw_signature(
     public_key,
     signature: bytes,
     data: bytes,
-    hash_alg: Optional[hashes.HashAlgorithm],
+    hash_alg: hashes.HashAlgorithm | None,
 ) -> None:
-    """Verifica una firma X.509/OCSP sobre ``data`` con ``public_key``."""
+    """Verifies an X.509/OCSP signature over ``data`` with ``public_key``."""
     if hash_alg is None:
         raise OcspInvalid(t("algoritmo de hash no especificado en la firma OCSP"))
     if isinstance(public_key, rsa.RSAPublicKey):
@@ -83,8 +83,8 @@ def _verify_ocsp_responder_signature(
     resp: ocsp.OCSPResponse,
     crypto_issuer: crypto_x509.Certificate,
 ) -> None:
-    """Verifica la firma de la respuesta OCSP contra el emisor o un responder delegado."""
-    # 1. Probar si la respuesta está firmada directamente por la CA emisora.
+    """Verifies the OCSP response signature against the issuer or a delegated responder."""
+    # 1. Check whether the response is signed directly by the issuing CA.
     try:
         _verify_raw_signature(
             crypto_issuer.public_key(),
@@ -96,7 +96,7 @@ def _verify_ocsp_responder_signature(
     except InvalidSignature:
         pass
 
-    # 2. Buscar un certificado delegado de OCSP Responder incluido en la respuesta.
+    # 2. Look for a delegated OCSP Responder certificate included in the response.
     for candidate in resp.certificates:
         try:
             candidate.verify_directly_issued_by(crypto_issuer)
@@ -115,8 +115,8 @@ def _verify_ocsp_responder_signature(
                 t("el certificado del responder OCSP delegado no incluye ExtendedKeyUsage")
             )
         except ValueError as error:
-            # Algunos servidores (FreeTSA) mandan un responder con extensiones que
-            # la biblioteca no sabe leer: no se puede validar, pero tampoco es un ataque.
+            # Some servers (FreeTSA) send a responder with extensions that
+            # the library cannot read: it cannot be validated, but it is not an attack either.
             raise OcspIndeterminate(
                 t("no se puede leer el certificado del responder OCSP delegado ({error})", error=error)
             )
@@ -138,8 +138,8 @@ def _verify_ocsp_responder_signature(
     raise OcspInvalid(t("ningún certificado en la respuesta OCSP valida su firma"))
 
 
-def _check_nonce(resp: ocsp.OCSPResponse, expected_nonce: Optional[bytes]) -> None:
-    """Si se envió un nonce y la respuesta trae otro, es una respuesta repetida."""
+def _check_nonce(resp: ocsp.OCSPResponse, expected_nonce: bytes | None) -> None:
+    """If a nonce was sent and the response carries a different one, it is a replayed response."""
     if expected_nonce is None:
         return
     try:
@@ -151,7 +151,7 @@ def _check_nonce(resp: ocsp.OCSPResponse, expected_nonce: Optional[bytes]) -> No
 
 
 def _check_freshness(resp: ocsp.OCSPResponse, now: datetime) -> None:
-    """Comprueba que ``now`` cae dentro del periodo de validez de la respuesta (RFC 6960 §4.2.2.1)."""
+    """Checks that ``now`` falls within the response's validity period (RFC 6960 §4.2.2.1)."""
     this_update = resp.this_update_utc
     next_update = resp.next_update_utc
     if this_update > now + _CLOCK_SKEW:
@@ -177,17 +177,17 @@ def verify_ocsp_response(
     response_der: bytes,
     signer_cert: asn1_x509.Certificate,
     issuer_cert: asn1_x509.Certificate,
-    eval_time: Optional[datetime] = None,
-    expected_nonce: Optional[bytes] = None,
-    now: Optional[datetime] = None,
+    eval_time: datetime | None = None,
+    expected_nonce: bytes | None = None,
+    now: datetime | None = None,
 ) -> str:
-    """Valida una respuesta OCSP DER y devuelve 'GOOD' o lanza OcspInvalid/OcspIndeterminate.
+    """Validates a DER OCSP response and returns 'GOOD' or raises OcspInvalid/OcspIndeterminate.
 
-    Con ``now`` se exige que la respuesta esté vigente en ese instante
-    (``thisUpdate <= now <= nextUpdate``). Con ``expected_nonce`` se rechaza una
-    respuesta cuyo nonce no coincide; si el servidor no devuelve nonce se acepta,
-    porque muchos no lo soportan, y entonces solo protege la ventana de vigencia.
-    Las respuestas incrustadas en la firma (LTV) se validan sin ``now``.
+    With ``now`` the response must be current at that instant
+    (``thisUpdate <= now <= nextUpdate``). With ``expected_nonce`` a response whose
+    nonce does not match is rejected; if the server returns no nonce it is accepted,
+    because many servers do not support it, and then only the validity window is protected.
+    Responses embedded in the signature (LTV) are validated without ``now``.
     """
     try:
         resp = ocsp.load_der_ocsp_response(response_der)
@@ -218,7 +218,7 @@ def verify_ocsp_response(
     issuer_pubkey_bytes = issuer_cert["tbs_certificate"]["subject_public_key_info"][
         "public_key"
     ].contents
-    # BitString en ASN.1 tiene 1 byte inicial de unused bits (0x00).
+    # The ASN.1 BitString has 1 leading byte of unused bits (0x00).
     if issuer_pubkey_bytes.startswith(b"\x00"):
         issuer_pubkey_bytes = issuer_pubkey_bytes[1:]
     expected_key_hash = hash_fn(issuer_pubkey_bytes).digest()
@@ -244,7 +244,7 @@ def verify_ocsp_response(
         rev_time = resp.revocation_time_utc
         rev_str = rev_time.strftime("%Y-%m-%d %H:%M:%S UTC") if rev_time else t("desconocida")
         if eval_time is not None and rev_time is not None and rev_time > eval_time:
-            # Revocado después de la hora de evaluación (TSA o --at): la firma ya existía.
+            # Revoked after the evaluation time (TSA or --at): the signature already existed.
             return "GOOD"
         raise OcspInvalid(
             t("el certificado está REVOCADO (fecha de revocación: {date})", date=rev_str)
@@ -256,11 +256,11 @@ def verify_ocsp_response(
 def _query_ocsp(
     signer_cert: asn1_x509.Certificate,
     issuer_cert: asn1_x509.Certificate,
-    eval_time: Optional[datetime],
-    post: Optional[Callable],
+    eval_time: datetime | None,
+    post: Callable | None,
     timeout: float,
-) -> Optional[Tuple[str, str, bytes]]:
-    """Consulta los responders de la AIA y devuelve (estado, url, respuesta DER) o None."""
+) -> tuple[str, str, bytes] | None:
+    """Queries the AIA responders and returns (status, url, DER response) or None."""
     if post is None:
         post = requests.post
     urls = extract_ocsp_urls(signer_cert)
@@ -269,7 +269,7 @@ def _query_ocsp(
 
     nonce = os.urandom(16)
     request_der = build_ocsp_request(signer_cert, issuer_cert, nonce=nonce)
-    failures: List[str] = []
+    failures: list[str] = []
     for url in urls:
         try:
             reply = post(
@@ -288,7 +288,7 @@ def _query_ocsp(
                 issuer_cert,
                 eval_time=eval_time,
                 expected_nonce=nonce,
-                now=datetime.now(timezone.utc),
+                now=datetime.now(UTC),
             )
             return status, url, reply.content
         except OcspInvalid:
@@ -304,10 +304,10 @@ def _query_ocsp(
 def fetch_ocsp_response(
     signer_cert: asn1_x509.Certificate,
     issuer_cert: asn1_x509.Certificate,
-    post: Optional[Callable] = None,
+    post: Callable | None = None,
     timeout: float = 10.0,
 ) -> bytes:
-    """Obtiene y valida una respuesta OCSP ``good`` para incrustarla en la firma (LTV)."""
+    """Gets and validates a ``good`` OCSP response to embed it in the signature (LTV)."""
     result = _query_ocsp(signer_cert, issuer_cert, None, post, timeout)
     if result is None:
         raise OcspIndeterminate(t("el certificado no declara ninguna URL OCSP en su AIA"))
@@ -317,15 +317,15 @@ def fetch_ocsp_response(
 def check_ocsp_revocation(
     signer_cert: asn1_x509.Certificate,
     issuer_cert: asn1_x509.Certificate,
-    eval_time: Optional[datetime] = None,
-    post: Optional[Callable] = None,
+    eval_time: datetime | None = None,
+    post: Callable | None = None,
     timeout: float = 10.0,
-) -> Optional[Tuple[str, str]]:
-    """Consulta el estado de revocación OCSP usando las URLs de la extensión AIA.
+) -> tuple[str, str] | None:
+    """Queries the OCSP revocation status using the URLs in the AIA extension.
 
-    Devuelve ``None`` si el certificado no incluye URLs OCSP en AIA, o ``("GOOD", url)``
-    si el servidor confirma que el certificado es válido. Lanza ``OcspInvalid`` si está
-    revocado o ``OcspIndeterminate`` si no se puede obtener respuesta válida.
+    Returns ``None`` if the certificate has no OCSP URLs in AIA, or ``("GOOD", url)``
+    if the server confirms the certificate is valid. Raises ``OcspInvalid`` if it is
+    revoked or ``OcspIndeterminate`` if no valid response can be obtained.
     """
     result = _query_ocsp(signer_cert, issuer_cert, eval_time, post, timeout)
     if result is None:

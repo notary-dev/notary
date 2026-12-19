@@ -1,18 +1,19 @@
 """Pruebas del comando verify (Fases 1A, 1B, 1C y 1D: CMS, cadenas, TSA, tiempo y OCSP)."""
 
-import random
 import io
+import random
 import sys
 import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from pathlib import Path
 from unittest import mock
 
 import requests
-from asn1crypto import cms, tsp, x509 as asn1_x509
+from asn1crypto import cms, tsp
+from asn1crypto import x509 as asn1_x509
 from cryptography import x509 as crypto_x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import padding
@@ -238,7 +239,7 @@ class VerifyTests(unittest.TestCase):
                 generate_test_ca.main()
         finally:
             sys.argv = old
-        cls.now = datetime.now(timezone.utc).replace(microsecond=0)
+        cls.now = datetime.now(UTC).replace(microsecond=0)
         cls.signer = SoftwareSigner(str(cls.dir / "signer.key"), str(cls.dir / "signer.crt"))
         cls.short_signer = SoftwareSigner(
             str(cls.dir / "short_signer.key"), str(cls.dir / "short_signer.crt")
@@ -1035,7 +1036,7 @@ class VerifyTests(unittest.TestCase):
                 attr["values"] = [
                     cms.Time(
                         name="utc_time",
-                        value=datetime(2020, 1, 1, 0, 0, 0, tzinfo=timezone.utc),
+                        value=datetime(2020, 1, 1, 0, 0, 0, tzinfo=UTC),
                     )
                 ]
         forged_der = content_info.dump(force=True)
@@ -1101,7 +1102,7 @@ class SignerCertificateUsageTests(unittest.TestCase):
 
     @staticmethod
     def _cert(key_usage=None, ca=False):
-        from datetime import datetime, timedelta, timezone
+        from datetime import datetime, timedelta
 
         from asn1crypto import x509 as asn1_x509
         from cryptography import x509
@@ -1111,7 +1112,7 @@ class SignerCertificateUsageTests(unittest.TestCase):
 
         key = ec.generate_private_key(ec.SECP256R1())
         name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "t")])
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         builder = (
             x509.CertificateBuilder()
             .subject_name(name).issuer_name(name).public_key(key.public_key())

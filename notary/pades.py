@@ -1,25 +1,23 @@
-"""PAdES: firma CAdES detached dentro de un PDF y extracción de las firmas de un PDF.
+"""PAdES: detached CAdES signature inside a PDF and extraction of the signatures of a PDF.
 
-La firma se añade como *actualización incremental*: los bytes del PDF original no
-se tocan (así las firmas anteriores siguen verificando) y se anexan, al final, la
-firma, un campo de firma invisible, las páginas/catálogo modificados y una nueva
-tabla de referencias cruzadas. La firma cubre todo el archivo excepto el valor
+The signature is added as an *incremental update*: the bytes of the original PDF are not
+touched (so earlier signatures still verify) and appended at the end are the
+signature, an invisible signature field, the modified pages/catalog and a new
+cross-reference table. The signature covers the whole file except the value of
 ``/Contents`` (``/ByteRange``).
 
-Solo se usa ``pypdf`` para *leer* la estructura del PDF; la firma, el sello de
-tiempo y la verificación son código propio (sin bibliotecas de firma
-de PDF).
+``pypdf`` is only used to *read* the PDF structure; signing, timestamping and
+verification are our own code (no PDF signing
+libraries).
 """
 
 import io
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import datetime, timezone
-from typing import Callable, Dict, List, Optional, Tuple
+from datetime import UTC, datetime
 
 from asn1crypto import cms
-
-from notary.i18n import t
 from pypdf import PdfReader
 from pypdf.errors import PyPdfError
 from pypdf.generic import (
@@ -31,7 +29,9 @@ from pypdf.generic import (
     PdfObject,
 )
 
-# Bytes reservados para la firma CMS (con sello y certificado suelen ocupar 5-9 KB).
+from notary.i18n import t
+
+# Bytes reserved for the CMS signature (with timestamp and certificate they usually take 5-9 KB).
 SIGNATURE_RESERVE = 20000
 
 _BYTE_RANGE = re.compile(rb"/ByteRange\s*\[\s*(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s*\]")
@@ -41,7 +41,7 @@ _STARTXREF = re.compile(rb"startxref\s+(\d+)")
 
 @dataclass
 class PdfSignature:
-    """Una firma encontrada en un PDF, con los bytes que cubre."""
+    """A signature found in a PDF, with the bytes it covers."""
 
     sub_filter: str
     cms: bytes
@@ -56,7 +56,7 @@ def _serialize(obj: PdfObject) -> bytes:
 
 
 def _copy_dict(source: DictionaryObject) -> DictionaryObject:
-    """Copia un diccionario conservando las referencias indirectas sin resolver."""
+    """Copies a dictionary keeping indirect references unresolved."""
     copy = DictionaryObject()
     for key in source.keys():
         copy[NameObject(key)] = source.raw_get(key)
@@ -67,12 +67,12 @@ def _with_appended(
     source: DictionaryObject,
     key: str,
     item: PdfObject,
-    rewrites: Dict[int, Tuple[int, PdfObject]],
+    rewrites: dict[int, tuple[int, PdfObject]],
 ) -> DictionaryObject:
-    """Copia ``source`` añadiendo ``item`` al array ``key``.
+    """Copies ``source`` adding ``item`` to the array ``key``.
 
-    Si el array es un objeto indirecto, se reescribe ese objeto (se anota en
-    ``rewrites``) y el diccionario conserva su referencia.
+    If the array is an indirect object, that object is rewritten (noted in
+    ``rewrites``) and the dictionary keeps its reference.
     """
     copy = _copy_dict(source)
     existing = source.raw_get(key) if key in source else None
@@ -97,9 +97,9 @@ def _pdf_date(moment: datetime) -> bytes:
     return moment.strftime("(D:%Y%m%d%H%M%SZ)").encode("ascii")
 
 
-def _xref_groups(numbers: List[int]) -> List[Tuple[int, int]]:
-    """Agrupa números de objeto consecutivos como (primero, cantidad)."""
-    groups: List[Tuple[int, int]] = []
+def _xref_groups(numbers: list[int]) -> list[tuple[int, int]]:
+    """Groups consecutive object numbers as (first, count)."""
+    groups: list[tuple[int, int]] = []
     for number in sorted(numbers):
         if groups and groups[-1][0] + groups[-1][1] == number:
             groups[-1] = (groups[-1][0], groups[-1][1] + 1)
@@ -112,16 +112,16 @@ def sign_pdf(
     pdf: bytes,
     build_cms: Callable[[bytes], bytes],
     reserve: int = SIGNATURE_RESERVE,
-    now: Optional[datetime] = None,
+    now: datetime | None = None,
 ) -> bytes:
-    """Devuelve ``pdf`` con una firma PAdES añadida como actualización incremental.
+    """Returns ``pdf`` with a PAdES signature added as an incremental update.
 
-    ``build_cms`` recibe los bytes cubiertos por la firma (``/ByteRange``) y
-    devuelve la firma CAdES detached en DER.
+    ``build_cms`` receives the bytes covered by the signature (``/ByteRange``) and
+    returns the detached CAdES signature in DER.
     """
     if not pdf.startswith(b"%PDF-"):
         raise ValueError(t("el archivo no es un PDF"))
-    moment = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
+    moment = (now or datetime.now(UTC)).astimezone(UTC)
 
     try:
         reader = PdfReader(io.BytesIO(pdf))
@@ -152,7 +152,7 @@ def sign_pdf(
     new_size = size + (3 if uses_xref_stream else 2)
     field_ref = IndirectObject(field_number, 0, reader)
 
-    rewrites: Dict[int, Tuple[int, PdfObject]] = {}
+    rewrites: dict[int, tuple[int, PdfObject]] = {}
     page_copy = _with_appended(page, "/Annots", field_ref, rewrites)
     rewrites[page_ref.idnum] = (page_ref.generation, page_copy)
 
@@ -187,8 +187,8 @@ def sign_pdf(
     output = bytearray(pdf)
     if not pdf.endswith(b"\n"):
         output += b"\n"
-    offsets: Dict[int, int] = {}
-    generations: Dict[int, int] = {}
+    offsets: dict[int, int] = {}
+    generations: dict[int, int] = {}
 
     def append_object(number: int, generation: int, body: bytes) -> int:
         offsets[number] = len(output)
@@ -239,7 +239,7 @@ def sign_pdf(
         )
     output += b"startxref\n%d\n%%%%EOF\n" % xref_offset
 
-    # Posición exacta del valor /Contents y relleno del /ByteRange (mismo ancho).
+    # Exact position of the /Contents value and padding of /ByteRange (same width).
     contents_mark = bytes(output).index(b"/Contents <", signature_start)
     contents_start = contents_mark + len(b"/Contents ")
     contents_end = contents_start + 1 + reserve * 2 + 1
@@ -265,14 +265,14 @@ def sign_pdf(
     return bytes(output)
 
 
-def extract_pdf_signatures(pdf: bytes) -> List[PdfSignature]:
-    """Localiza las firmas de un PDF y devuelve su CMS y los bytes que cubren.
+def extract_pdf_signatures(pdf: bytes) -> list[PdfSignature]:
+    """Locates a PDF's signatures and returns their CMS and the bytes they cover.
 
-    Lanza ``ValueError`` si alguna firma está mal construida: por ejemplo, si el
-    hueco del ``/ByteRange`` no coincide exactamente con el valor ``/Contents``,
-    o si queda contenido sin cubrir tras la última firma.
+    Raises ``ValueError`` if a signature is malformed: for example, if the
+    gap of ``/ByteRange`` does not match the ``/Contents`` value exactly,
+    or if uncovered content remains after the last signature.
     """
-    signatures: List[PdfSignature] = []
+    signatures: list[PdfSignature] = []
     for match in _BYTE_RANGE.finditer(pdf):
         first, gap_start, gap_end, tail = (int(group) for group in match.groups())
         if first != 0 or gap_start >= gap_end or gap_end + tail > len(pdf):

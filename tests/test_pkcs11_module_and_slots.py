@@ -1,9 +1,9 @@
 """Pruebas de la selección de módulo y de ranura PKCS#11 (DNIe por lector y DNIe Remote)."""
 
+import tempfile
 import unittest
 from hashlib import sha256
 from pathlib import Path
-import tempfile
 from unittest import mock
 
 import PyKCS11
@@ -243,8 +243,8 @@ class ProtectedPathAndInterruptTests(unittest.TestCase):
         self.assertEqual(len(self.pin_requests), 2)
 
     def test_ctrl_c_during_sign_prints_a_message_instead_of_a_traceback(self):
-        from contextlib import redirect_stderr, redirect_stdout
         import io
+        from contextlib import redirect_stderr, redirect_stdout
 
         from notary import cli
         from tests.test_tsa_and_sign import SignCommandTests

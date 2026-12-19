@@ -7,16 +7,16 @@ CATALOGUE and returns the English text unless Spanish was requested.
 import contextlib
 import os
 import re
-from typing import Iterator, Optional
+from collections.abc import Iterator
 
 ENV_VAR = "NOTARY_LANG"
 SUPPORTED_LANGUAGES = ("en", "es")
 DEFAULT_LANGUAGE = "en"
 
-_explicit_language: Optional[str] = None
+_explicit_language: str | None = None
 
 
-def _normalise(value: Optional[str]) -> Optional[str]:
+def _normalise(value: str | None) -> str | None:
     """Reduce es_ES.UTF-8-style values to a supported language code, or None."""
     if not value:
         return None
@@ -29,7 +29,7 @@ def get_language() -> str:
     return _explicit_language or _normalise(os.environ.get(ENV_VAR)) or DEFAULT_LANGUAGE
 
 
-def set_language(language: Optional[str]) -> Optional[str]:
+def set_language(language: str | None) -> str | None:
     """Force a language (None goes back to the environment); returns the previous one."""
     global _explicit_language
     if language is not None and language not in SUPPORTED_LANGUAGES:
@@ -39,7 +39,7 @@ def set_language(language: Optional[str]) -> Optional[str]:
 
 
 @contextlib.contextmanager
-def use_language(language: Optional[str]) -> Iterator[None]:
+def use_language(language: str | None) -> Iterator[None]:
     previous = set_language(language)
     try:
         yield

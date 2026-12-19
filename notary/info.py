@@ -1,7 +1,7 @@
 """Implementation of the 'notary info' command."""
 
 import sys
-from typing import Optional, Set
+
 import PyKCS11
 from asn1crypto import x509
 
@@ -9,7 +9,7 @@ from notary.i18n import t
 from notary.pkcs11_utils import find_pkcs11_module, get_token_flags_description
 
 
-def get_key_usage_names(cert: x509.Certificate) -> Set[str]:
+def get_key_usage_names(cert: x509.Certificate) -> set[str]:
     """Extract set of key usage strings from certificate if present."""
     try:
         ku_ext = cert.key_usage_value
@@ -22,25 +22,25 @@ def get_key_usage_names(cert: x509.Certificate) -> Set[str]:
 
 def identify_certificate_role(cert: x509.Certificate, label: str) -> str:
     """Identify whether a certificate is for digital signature or authentication.
-    
+
     Uses the KeyUsage bits documented for DNIe certificates, with the token label
     as a fallback when the extension does not identify the role:
     - Non-repudiation (content_commitment) -> CertFirmaDigital
     - Digital signature -> CertAutenticacion
     """
     usages = get_key_usage_names(cert)
-    
+
     if "non_repudiation" in usages or "content_commitment" in usages:
         return t("CERTIFICADO DE FIRMA DIGITAL (CertFirmaDigital)")
     elif "digital_signature" in usages:
         return t("CERTIFICADO DE AUTENTICACIÓN (CertAutenticacion)")
-    
+
     # Fallback to label if KeyUsage is absent or ambiguous
     if "firma" in label.lower():
         return t("FIRMA DIGITAL (según etiqueta)")
     if "autentica" in label.lower():
         return t("AUTENTICACIÓN (según etiqueta)")
-    
+
     return t("CERTIFICADO X.509")
 
 
@@ -69,7 +69,7 @@ def _to_str(val) -> str:
     return str(val)
 
 
-def run_info(custom_module: Optional[str] = None) -> int:
+def run_info(custom_module: str | None = None) -> int:
     """Execute the 'notary info' command."""
     print("=" * 70)
     print(t(" NOTARY INFO — Información de lectores y certificados PKCS#11"))

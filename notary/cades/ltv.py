@@ -1,14 +1,15 @@
-"""Evidencia para validación a largo plazo (CAdES-LT): certificados y OCSP dentro de la firma.
+"""Evidence for long-term validation (CAdES-LT): certificates and OCSP inside the signature.
 
-Se añaden dos atributos no firmados definidos en ETSI EN 319 122-1:
-``certificateValues`` (id-aa-ets-certValues) y ``revocationValues``
-(id-aa-ets-revocationValues). Con ellos ``verify`` puede validar la cadena y la
-revocación sin red y sin depender de que el servidor OCSP siga respondiendo.
+Two unsigned attributes defined in ETSI EN 319 122-1 are added:
+``certificateValues`` (id-aa-ets-certValues) and ``revocationValues``
+(id-aa-ets-revocationValues). With them ``verify`` can validate the chain and
+revocation status without network access or depending on the OCSP server still answering.
 """
 
-from typing import List, Tuple
 
-from asn1crypto import cms, core, ocsp as asn1_ocsp, x509 as asn1_x509
+from asn1crypto import cms, core
+from asn1crypto import ocsp as asn1_ocsp
+from asn1crypto import x509 as asn1_x509
 
 from notary.i18n import t
 
@@ -29,7 +30,7 @@ class _AnyList(core.SequenceOf):
 
 
 class RevocationValues(core.Sequence):
-    # crlVals y otherRevVals no se generan; se declaran para poder leer firmas ajenas.
+    # crlVals and otherRevVals are not generated; they are declared so that other signers' signatures can be read.
     _fields = [
         ("crl_vals", _AnyList, {"explicit": 0, "optional": True}),
         ("ocsp_vals", BasicOcspResponses, {"explicit": 1, "optional": True}),
@@ -46,7 +47,7 @@ class SetOfRevocationValues(core.SetOf):
 
 
 def _register_attribute_types() -> None:
-    """Enseña a ``asn1crypto`` los dos OID de CAdES-LT (no los trae de serie)."""
+    """Teaches ``asn1crypto`` the two CAdES-LT OIDs (it does not ship them)."""
     cms.CMSAttributeType._map[CERT_VALUES_OID] = "ets_certificate_values"
     cms.CMSAttributeType._reverse_map = None
     cms.CMSAttributeType._map[REVOCATION_VALUES_OID] = "ets_revocation_values"
@@ -58,7 +59,7 @@ _register_attribute_types()
 
 
 def _basic_response(response_der: bytes) -> asn1_ocsp.BasicOCSPResponse:
-    """Extrae la ``BasicOCSPResponse`` de una ``OCSPResponse`` completa."""
+    """Extracts the ``BasicOCSPResponse`` from a full ``OCSPResponse``."""
     response = asn1_ocsp.OCSPResponse.load(response_der)
     if response["response_status"].native != "successful":
         raise ValueError(t("la respuesta OCSP no es 'successful'"))
@@ -66,10 +67,10 @@ def _basic_response(response_der: bytes) -> asn1_ocsp.BasicOCSPResponse:
 
 
 def build_ltv_attributes(
-    chain: List[asn1_x509.Certificate],
+    chain: list[asn1_x509.Certificate],
     ocsp_response_der: bytes,
-) -> List[cms.CMSAttribute]:
-    """Crea los atributos no firmados con la cadena y la respuesta OCSP del firmante."""
+) -> list[cms.CMSAttribute]:
+    """Creates the unsigned attributes with the signer's chain and OCSP response."""
     attributes = []
     if chain:
         attributes.append(
@@ -87,7 +88,7 @@ def build_ltv_attributes(
 
 
 def _wrap_basic_response(basic: asn1_ocsp.BasicOCSPResponse) -> bytes:
-    """Reconstruye una ``OCSPResponse`` DER completa a partir de la básica incrustada."""
+    """Rebuilds a full DER ``OCSPResponse`` from the embedded basic one."""
     return asn1_ocsp.OCSPResponse(
         {
             "response_status": "successful",
@@ -101,10 +102,10 @@ def _wrap_basic_response(basic: asn1_ocsp.BasicOCSPResponse) -> bytes:
 
 def extract_ltv_evidence(
     signer_info: cms.SignerInfo,
-) -> Tuple[List[asn1_x509.Certificate], List[bytes]]:
-    """Devuelve (certificados, respuestas OCSP DER) incrustados como evidencia LT."""
-    certificates: List[asn1_x509.Certificate] = []
-    ocsp_responses: List[bytes] = []
+) -> tuple[list[asn1_x509.Certificate], list[bytes]]:
+    """Returns the (certificates, DER OCSP responses) embedded as LT evidence."""
+    certificates: list[asn1_x509.Certificate] = []
+    ocsp_responses: list[bytes] = []
     unsigned_attrs = signer_info["unsigned_attrs"]
     if unsigned_attrs.native is None:
         return certificates, ocsp_responses

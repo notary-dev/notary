@@ -1,8 +1,8 @@
-"""Cliente RFC 3161: pide un sello de tiempo sobre el valor de firma."""
+"""RFC 3161 client: requests a timestamp over the signature value."""
 
 import os
+from collections.abc import Callable
 from hashlib import sha256
-from typing import Callable, List, Tuple
 
 import requests
 from asn1crypto import core, tsp
@@ -10,7 +10,7 @@ from asn1crypto import core, tsp
 from notary.i18n import t
 
 DEFAULT_TSA_URLS = [
-    # ACCV primero: es la única de la lista cuyo sello VALIDe admite.
+    # ACCV first: it is the only one in the list whose timestamp VALID accepts.
     "http://tss.accv.es:8318/tsa",
     "https://freetsa.org/tsr",
     "http://timestamp.digicert.com",
@@ -24,16 +24,16 @@ _REPLY_TYPE = "application/timestamp-reply"
 
 
 class TimestampError(Exception):
-    """La TSA no ha dado un sello utilizable."""
+    """The TSA did not return a usable timestamp."""
 
 
 def new_nonce() -> int:
-    """Nonce aleatorio de 64 bits, siempre positivo."""
+    """Random 64-bit nonce, always positive."""
     return int.from_bytes(os.urandom(8), "big") >> 1
 
 
 def build_request(imprint: bytes, nonce: int) -> bytes:
-    """Construye un TimeStampReq DER con SHA-256, el nonce y certReq."""
+    """Builds a DER TimeStampReq with SHA-256, the nonce and certReq."""
     request = tsp.TimeStampReq(
         {
             "version": "v1",
@@ -49,14 +49,14 @@ def build_request(imprint: bytes, nonce: int) -> bytes:
 
 
 def parse_response(response_der: bytes, imprint: bytes, nonce: int) -> bytes:
-    """Comprueba que la respuesta corresponde a nuestra petición.
+    """Checks that the response matches our request.
 
-    Devuelve el token (ContentInfo DER). No valida la firma ni la cadena de la
-    TSA: eso lo hace ``verify``.
+    Returns the token (ContentInfo DER). It does not validate the signature or the chain of the
+    TSA: ``verify`` does that.
     """
     try:
-        # Una respuesta de rechazo no lleva token y TimeStampResp no la acepta
-        # entera: se lee primero solo el estado.
+        # A rejection response carries no token and TimeStampResp does not accept it
+        # whole: only the status is read first.
         status_info = core.load(response_der)[0]
         status = tsp.PKIStatusInfo.load(status_info.dump())["status"].native
         if status not in ("granted", "granted_with_mods"):
@@ -81,15 +81,15 @@ def parse_response(response_der: bytes, imprint: bytes, nonce: int) -> bytes:
 
 def request_timestamp(
     signature_value: bytes,
-    tsa_urls: List[str],
+    tsa_urls: list[str],
     post: Callable = requests.post,
     timeout: float = 15.0,
     log: Callable[[str], None] = print,
-) -> Tuple[bytes, str]:
-    """Sella el hash del valor de firma probando cada TSA por orden.
+) -> tuple[bytes, str]:
+    """Timestamps the hash of the signature value, trying each TSA in order.
 
-    Devuelve (token DER, URL de la TSA que respondió). Si todas fallan lanza
-    TimestampError con el motivo de cada una.
+    Returns (DER token, URL of the TSA that answered). If all fail it raises
+    TimestampError with the reason for each one.
     """
     imprint = sha256(signature_value).digest()
     failures = []

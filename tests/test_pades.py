@@ -6,7 +6,7 @@ import sys
 import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from hashlib import sha256
 from pathlib import Path
 
@@ -45,7 +45,7 @@ class PadesTests(unittest.TestCase):
                 generate_test_ca.main()
         finally:
             sys.argv = old
-        cls.now = datetime.now(timezone.utc).replace(microsecond=0)
+        cls.now = datetime.now(UTC).replace(microsecond=0)
         cls.signer = SoftwareSigner(str(cls.dir / "signer.key"), str(cls.dir / "signer.crt"))
         cls.other_signer = SoftwareSigner(
             str(cls.dir / "short_signer.key"), str(cls.dir / "short_signer.crt")

@@ -1,14 +1,13 @@
-"""Servidor web Flask para Notary."""
+"""Flask web server for Notary."""
 
 import io
 import ipaddress
-import socket
 import secrets
+import socket
 import threading
 import time
 import webbrowser
 from pathlib import Path
-from typing import Dict, Optional, Set, Tuple
 from urllib.parse import urlsplit
 
 from flask import (
@@ -30,14 +29,14 @@ from notary.web.services import (
     verify_service,
 )
 
-# Almacén en memoria para descargas temporales (token -> (filename, bytes, mime_type, timestamp))
-DOWNLOAD_CACHE: Dict[str, Tuple[str, bytes, str, float]] = {}
+# In-memory store for temporary downloads (token -> (filename, bytes, mime_type, timestamp))
+DOWNLOAD_CACHE: dict[str, tuple[str, bytes, str, float]] = {}
 CACHE_LOCK = threading.Lock()
-CACHE_TTL = 3600  # 1 hora
+CACHE_TTL = 3600  # 1 hour
 
 
 def cleanup_download_cache() -> None:
-    """Elimina archivos de descarga expirados de la memoria."""
+    """Removes expired download files from memory."""
     now = time.time()
     with CACHE_LOCK:
         expired = [token for token, item in DOWNLOAD_CACHE.items() if now - item[3] > CACHE_TTL]
@@ -46,7 +45,7 @@ def cleanup_download_cache() -> None:
 
 
 def store_download(filename: str, data: bytes, mime_type: str) -> str:
-    """Guarda un archivo firmado en caché y devuelve un token de descarga."""
+    """Caches a signed file and returns a download token."""
     cleanup_download_cache()
     token = secrets.token_urlsafe(24)
     with CACHE_LOCK:
@@ -67,7 +66,7 @@ def _host_name(host_header: str) -> str:
         return ""
 
 
-def _tsa_url_problem(url: str) -> Optional[str]:
+def _tsa_url_problem(url: str) -> str | None:
     """Why ``url`` may not be used as a TSA from the web UI, or ``None`` if it is fine.
 
     The web UI only talks to public http(s) servers, so it cannot be used to probe the local
@@ -81,14 +80,14 @@ def _tsa_url_problem(url: str) -> Optional[str]:
     except (OSError, UnicodeError):
         return t("No se puede resolver la TSA {url}.", url=url)
     for address in addresses:
-        ip = ipaddress.ip_address(address.split("%")[0])
+        ip = ipaddress.ip_address(str(address).split("%")[0])
         if not ip.is_global:
             return t("La TSA {url} apunta a una dirección no pública.", url=url)
     return None
 
 
-def create_app(allowed_hosts: Optional[Set[str]] = None) -> Flask:
-    """Crea y configura la aplicación Flask de Notary.
+def create_app(allowed_hosts: set[str] | None = None) -> Flask:
+    """Creates and configures the Notary Flask application.
 
     ``allowed_hosts`` are the ``Host`` names the server answers to (default: loopback only), which
     stops DNS rebinding. State-changing requests also need the per-process token that only the
@@ -105,7 +104,7 @@ def create_app(allowed_hosts: Optional[Set[str]] = None) -> Flask:
         template_folder=str(template_dir),
         static_folder=str(static_dir),
     )
-    app.config["MAX_CONTENT_LENGTH"] = 64 * 1024 * 1024  # 64 MB máximo
+    app.config["MAX_CONTENT_LENGTH"] = 64 * 1024 * 1024  # 64 MB maximum
 
     @app.before_request
     def guard_request():
@@ -157,7 +156,7 @@ def create_app(allowed_hosts: Optional[Set[str]] = None) -> Flask:
                 if tf.filename:
                     trust_files.append((tf.filename, tf.read()))
 
-        # Si el usuario solicita usar la Test CA local como ancla de confianza
+        # If the user asks to use the local Test CA as a trust anchor
         if request.form.get("use_test_ca") == "true":
             _, _, ca_path = ensure_test_certs()
             trust_files.append((ca_path.name, ca_path.read_bytes()))
@@ -388,9 +387,9 @@ def create_app(allowed_hosts: Optional[Set[str]] = None) -> Flask:
 
 
 def run_web(host: str = "127.0.0.1", port: int = 5000, open_browser: bool = True) -> int:
-    """Inicia el servidor web interactivo de Notary."""
+    """Starts Notary's interactive web server."""
     if host in _WILDCARD_HOSTS:
-        allowed: Set[str] = {"*"}
+        allowed: set[str] = {"*"}
     else:
         allowed = set(LOOPBACK_HOSTS) | {host.lower()}
     app = create_app(allowed)

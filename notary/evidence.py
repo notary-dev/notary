@@ -1,9 +1,10 @@
-"""Recoge la evidencia LTV del firmante: cadena de certificados y respuesta OCSP."""
+"""Collects the signer's LTV evidence: certificate chain and OCSP response."""
 
-from typing import Callable, List, Optional
+from collections.abc import Callable
 
 import requests
-from asn1crypto import cms, pem, x509 as asn1_x509
+from asn1crypto import cms, pem
+from asn1crypto import x509 as asn1_x509
 
 from notary.cades.ltv import build_ltv_attributes
 from notary.i18n import t
@@ -12,9 +13,9 @@ from notary.ocsp import OcspIndeterminate, OcspInvalid, fetch_ocsp_response
 _MAX_CHAIN_LENGTH = 6
 
 
-def ca_issuer_urls(cert: asn1_x509.Certificate) -> List[str]:
-    """URLs de descarga del certificado emisor (AIA, método caIssuers)."""
-    urls: List[str] = []
+def ca_issuer_urls(cert: asn1_x509.Certificate) -> list[str]:
+    """Download URLs of the issuer certificate (AIA, caIssuers method)."""
+    urls: list[str] = []
     aia = cert.authority_information_access_value
     if aia is None:
         return urls
@@ -36,11 +37,11 @@ def _load_certificate(raw: bytes) -> asn1_x509.Certificate:
 
 def _find_issuer(
     cert: asn1_x509.Certificate,
-    candidates: List[asn1_x509.Certificate],
+    candidates: list[asn1_x509.Certificate],
     get: Callable,
     timeout: float,
-) -> Optional[asn1_x509.Certificate]:
-    """Busca el emisor entre los certificados dados y, si no está, lo descarga por AIA."""
+) -> asn1_x509.Certificate | None:
+    """Looks for the issuer among the given certificates and, if absent, downloads it via AIA."""
     for candidate in candidates:
         if candidate.subject == cert.issuer:
             return candidate
@@ -58,21 +59,21 @@ def _find_issuer(
 
 def build_issuer_chain(
     leaf: asn1_x509.Certificate,
-    extra_certs: Optional[List[asn1_x509.Certificate]] = None,
-    get: Optional[Callable] = None,
+    extra_certs: list[asn1_x509.Certificate] | None = None,
+    get: Callable | None = None,
     timeout: float = 10.0,
-) -> List[asn1_x509.Certificate]:
-    """Devuelve los emisores de ``leaf`` hasta la raíz (sin incluir ``leaf``)."""
+) -> list[asn1_x509.Certificate]:
+    """Returns the issuers of ``leaf`` up to the root (excluding ``leaf``)."""
     if get is None:
         get = requests.get
     candidates = list(extra_certs or [])
-    chain: List[asn1_x509.Certificate] = []
+    chain: list[asn1_x509.Certificate] = []
     current = leaf
     while current.issuer != current.subject and len(chain) < _MAX_CHAIN_LENGTH:
         issuer = _find_issuer(current, candidates, get, timeout)
         if issuer is None and chain:
-            # Las CA intermedias del DNIe no traen AIA hacia su raíz: la raíz es el ancla
-            # de confianza y la aporta quien verifica con --trust.
+            # The DNIe intermediate CAs carry no AIA pointing to their root: the root is the anchor
+            # of trust, supplied by whoever verifies with --trust.
             break
         if issuer is None:
             raise RuntimeError(
@@ -89,14 +90,14 @@ def build_issuer_chain(
 
 def collect_ltv_attributes(
     signer_cert: asn1_x509.Certificate,
-    extra_certs: Optional[List[asn1_x509.Certificate]] = None,
-    get: Optional[Callable] = None,
-    post: Optional[Callable] = None,
-) -> List[cms.CMSAttribute]:
-    """Cadena y OCSP del firmante como atributos no firmados CAdES-LT.
+    extra_certs: list[asn1_x509.Certificate] | None = None,
+    get: Callable | None = None,
+    post: Callable | None = None,
+) -> list[cms.CMSAttribute]:
+    """Signer's chain and OCSP as CAdES-LT unsigned attributes.
 
-    Lanza ``RuntimeError`` si no se puede reunir la evidencia: un ``--ltv`` que no
-    puede cumplirse debe fallar y no producir una firma que aparente serlo.
+    Raises ``RuntimeError`` if the evidence cannot be gathered: a ``--ltv`` that cannot
+    be honored must fail and not produce a signature that appears to be one.
     """
     chain = build_issuer_chain(signer_cert, extra_certs, get=get)
     if not chain:

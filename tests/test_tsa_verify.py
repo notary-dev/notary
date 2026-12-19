@@ -4,12 +4,13 @@ import io
 import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from pathlib import Path
 from unittest import mock
 
-from asn1crypto import cms, tsp, x509 as asn1_x509
+from asn1crypto import cms
+from asn1crypto import x509 as asn1_x509
 from cryptography import x509 as crypto_x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
@@ -124,7 +125,7 @@ class TsaAttackTests(unittest.TestCase):
                 generate_test_ca.main()
         finally:
             sys.argv = old
-        cls.now = datetime.now(timezone.utc).replace(microsecond=0)
+        cls.now = datetime.now(UTC).replace(microsecond=0)
         cls.signer = SoftwareSigner(str(cls.dir / "signer.key"), str(cls.dir / "signer.crt"))
         cls.ca_key = serialization.load_pem_private_key(
             (cls.dir / "test_ca.key").read_bytes(), password=None
@@ -230,7 +231,7 @@ class TsaAttackTests(unittest.TestCase):
 class TsaRevocationUnitTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.now = datetime.now(timezone.utc).replace(microsecond=0)
+        cls.now = datetime.now(UTC).replace(microsecond=0)
         cls.key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
         name = crypto_x509.Name([crypto_x509.NameAttribute(NameOID.COMMON_NAME, "CA")])
         ca = (

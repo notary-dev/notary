@@ -1,13 +1,12 @@
-"""Servicios backend para la interfaz web de Notary."""
+"""Backend services for Notary's web interface."""
 
 import contextlib
 import io
-import os
-import shutil
 import sys
 import tempfile
+from datetime import UTC
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any
 
 import PyKCS11
 from asn1crypto import x509 as asn1_x509
@@ -19,28 +18,25 @@ from notary.info import (
     _to_str,
     get_key_usage_names,
     identify_certificate_role,
-    run_info,
 )
 from notary.pin_guard import (
     CARD_MAX_TRIES,
     MAX_FAILED_BEFORE_REFUSAL,
     PinGuard,
-    run_pin_guard,
-    token_key,
 )
 from notary.pkcs11_utils import find_pkcs11_module, get_token_flags_description
 from notary.sign import run_sign
 from notary.verify import verify_with_report
 
 
-def safe_name(name: Optional[str], fallback: str) -> str:
+def safe_name(name: str | None, fallback: str) -> str:
     """Return a harmless file name for something a client uploaded (no directories, no ``..``)."""
     cleaned = secure_filename(Path((name or "").replace("\\", "/")).name)
     return cleaned or fallback
 
 
-def ensure_test_certs() -> Tuple[Path, Path, Path]:
-    """Asegura que los certificados de prueba existan en tools/test_certs."""
+def ensure_test_certs() -> tuple[Path, Path, Path]:
+    """Ensures the test certificates exist in tools/test_certs."""
     root_dir = Path(__file__).resolve().parent.parent.parent
     certs_dir = root_dir / "tools" / "test_certs"
     signer_key = certs_dir / "signer.key"
@@ -50,18 +46,18 @@ def ensure_test_certs() -> Tuple[Path, Path, Path]:
     stale = False
     if signer_crt.exists():
         # The cached signer certificate lasts 30 days: regenerate it once it has expired.
-        from datetime import datetime, timezone
+        from datetime import datetime
 
         from cryptography import x509
 
         cached = x509.load_pem_x509_certificate(signer_crt.read_bytes())
-        stale = cached.not_valid_after_utc <= datetime.now(timezone.utc)
+        stale = cached.not_valid_after_utc <= datetime.now(UTC)
 
     if stale or not (signer_key.exists() and signer_crt.exists() and ca_crt.exists()):
         certs_dir.mkdir(parents=True, exist_ok=True)
         from tools import generate_test_ca
 
-        now = generate_test_ca.datetime.now(generate_test_ca.timezone.utc)
+        now = generate_test_ca.datetime.now(UTC)
         ca_key = generate_test_ca.generate_private_key()
         ca_cert = generate_test_ca.create_ca_certificate(ca_key, now)
         generate_test_ca.save_certificate(ca_cert, ca_crt)
@@ -81,7 +77,7 @@ def ensure_test_certs() -> Tuple[Path, Path, Path]:
     return signer_key, signer_crt, ca_crt
 
 
-def _web_result(code: int, report: Dict[str, Any], raw_output: str) -> Dict[str, Any]:
+def _web_result(code: int, report: dict[str, Any], raw_output: str) -> dict[str, Any]:
     """Shape a ``verify_with_report`` report for the page; the verdict is the exit code's."""
     signers = []
     for signer in report["signers"]:
@@ -102,36 +98,36 @@ def _web_result(code: int, report: Dict[str, Any], raw_output: str) -> Dict[str,
 def verify_service(
     proof_bytes: bytes,
     proof_filename: str,
-    content_bytes: Optional[bytes] = None,
-    content_filename: Optional[str] = None,
-    trust_files: Optional[List[Tuple[str, bytes]]] = None,
-    at_time: Optional[str] = None,
-) -> Dict[str, Any]:
-    """Verifica un archivo de firma .csig o PDF firmado."""
+    content_bytes: bytes | None = None,
+    content_filename: str | None = None,
+    trust_files: list[tuple[str, bytes]] | None = None,
+    at_time: str | None = None,
+) -> dict[str, Any]:
+    """Verifies a .csig signature file or a signed PDF."""
     with tempfile.TemporaryDirectory(prefix="notary-web-verify-") as tmpdir:
         tmppath = Path(tmpdir)
         proof_path = tmppath / ("proof_" + safe_name(proof_filename, "proof.csig"))
         proof_path.write_bytes(proof_bytes)
 
-        content_path: Optional[Path] = None
+        content_path: Path | None = None
         if content_bytes is not None:
             content_path = tmppath / ("content_" + safe_name(content_filename, "original_content"))
             content_path.write_bytes(content_bytes)
 
-        trust_paths: List[str] = []
+        trust_paths: list[str] = []
         if trust_files:
             for number, (t_name, t_bytes) in enumerate(trust_files):
                 t_path = tmppath / f"trust{number}_{safe_name(t_name, 'anchor.crt')}"
                 t_path.write_bytes(t_bytes)
                 trust_paths.append(str(t_path))
 
-        # Redirigir stdout y stderr
+        # Redirect stdout and stderr
         stdout_buf = io.StringIO()
         stderr_buf = io.StringIO()
 
         exit_code = 1
         with contextlib.redirect_stdout(stdout_buf), contextlib.redirect_stderr(stderr_buf):
-            # ``run_verify`` ya convierte cualquier fallo inesperado en INVALID.
+            # ``run_verify`` already turns any unexpected failure into INVALID.
             exit_code, report = verify_with_report(
                 str(proof_path),
                 content=str(content_path) if content_path else None,
@@ -151,17 +147,17 @@ def sign_service(
     filename: str,
     fmt: str = "detached",
     use_test_certs: bool = False,
-    key_bytes: Optional[bytes] = None,
-    cert_bytes: Optional[bytes] = None,
+    key_bytes: bytes | None = None,
+    cert_bytes: bytes | None = None,
     use_dnie: bool = False,
-    pin: Optional[str] = None,
-    tsa_urls: Optional[List[str]] = None,
+    pin: str | None = None,
+    tsa_urls: list[str] | None = None,
     no_timestamp: bool = False,
     ltv: bool = False,
-    chain_files: Optional[List[Tuple[str, bytes]]] = None,
-    module_path: Optional[str] = None,
-) -> Dict[str, Any]:
-    """Firma un documento y devuelve el archivo resultante y el registro."""
+    chain_files: list[tuple[str, bytes]] | None = None,
+    module_path: str | None = None,
+) -> dict[str, Any]:
+    """Signs a document and returns the resulting file and the log."""
     with tempfile.TemporaryDirectory(prefix="notary-web-sign-") as tmpdir:
         tmppath = Path(tmpdir)
         filename = safe_name(filename, "document")
@@ -169,9 +165,9 @@ def sign_service(
         file_path = tmppath / "doc" / filename
         file_path.write_bytes(file_bytes)
 
-        key_path_str: Optional[str] = None
-        cert_path_str: Optional[str] = None
-        chain_paths: List[str] = []
+        key_path_str: str | None = None
+        cert_path_str: str | None = None
+        chain_paths: list[str] = []
 
         if use_test_certs:
             s_key, s_cert, ca_crt = ensure_test_certs()
@@ -223,7 +219,7 @@ def sign_service(
         if stderr_buf.getvalue():
             log += "\n" + stderr_buf.getvalue()
 
-        # Determinar archivo de salida esperado
+        # Determine the expected output file
         if fmt == "pades":
             out_path = Path(str(file_path.with_suffix("")) + ".signed.pdf")
             out_filename = Path(filename).stem + ".signed.pdf"
@@ -257,17 +253,17 @@ def cosign_service(
     file_bytes: bytes,
     filename: str,
     use_test_certs: bool = False,
-    key_bytes: Optional[bytes] = None,
-    cert_bytes: Optional[bytes] = None,
+    key_bytes: bytes | None = None,
+    cert_bytes: bytes | None = None,
     use_dnie: bool = False,
-    pin: Optional[str] = None,
-    tsa_urls: Optional[List[str]] = None,
+    pin: str | None = None,
+    tsa_urls: list[str] | None = None,
     no_timestamp: bool = False,
     ltv: bool = False,
-    chain_files: Optional[List[Tuple[str, bytes]]] = None,
-    module_path: Optional[str] = None,
-) -> Dict[str, Any]:
-    """Añade una co-firma a una prueba existente."""
+    chain_files: list[tuple[str, bytes]] | None = None,
+    module_path: str | None = None,
+) -> dict[str, Any]:
+    """Adds a co-signature to an existing proof."""
     with tempfile.TemporaryDirectory(prefix="notary-web-cosign-") as tmpdir:
         tmppath = Path(tmpdir)
         proof_filename = safe_name(proof_filename, "proof.csig")
@@ -280,9 +276,9 @@ def cosign_service(
         file_path = tmppath / "doc" / filename
         file_path.write_bytes(file_bytes)
 
-        key_path_str: Optional[str] = None
-        cert_path_str: Optional[str] = None
-        chain_paths: List[str] = []
+        key_path_str: str | None = None
+        cert_path_str: str | None = None
+        chain_paths: list[str] = []
 
         if use_test_certs:
             s_key, s_cert, ca_crt = ensure_test_certs()
@@ -364,9 +360,9 @@ def cosign_service(
             }
 
 
-def card_info_service(custom_module: Optional[str] = None) -> Dict[str, Any]:
-    """Consulta lectores PKCS#11, tarjeta DNIe, certificados y estado de seguridad del PIN."""
-    result: Dict[str, Any] = {
+def card_info_service(custom_module: str | None = None) -> dict[str, Any]:
+    """Queries PKCS#11 readers, the DNIe card, certificates and the PIN security status."""
+    result: dict[str, Any] = {
         "success": False,
         "module_path": None,
         "readers_count": 0,
@@ -409,7 +405,7 @@ def card_info_service(custom_module: Optional[str] = None) -> Dict[str, Any]:
             result["log"] = t("No se han detectado lectores de tarjetas PKCS#11 conectados.")
             return result
 
-        # Inspeccionar ranuras
+        # Inspect slots
         for slot in all_slots:
             try:
                 slot_info = p11.getSlotInfo(slot)
@@ -435,10 +431,9 @@ def card_info_service(custom_module: Optional[str] = None) -> Dict[str, Any]:
                     pin_flags_list.append({"name": name, "active": bool(is_set)})
                 result["pin_flags"] = pin_flags_list
 
-                # PIN Guard local
+                # Local PIN Guard
                 guard = PinGuard()
-                t_key = token_key(serial)
-                failures = guard.get_failures(t_key)
+                failures = guard.failed_attempts(serial)
                 result["pin_guard"] = {
                     "failures": failures,
                     "max_allowed": MAX_FAILED_BEFORE_REFUSAL,
@@ -446,7 +441,7 @@ def card_info_service(custom_module: Optional[str] = None) -> Dict[str, Any]:
                     "refusal_active": failures >= MAX_FAILED_BEFORE_REFUSAL,
                 }
 
-                # Certificados en la tarjeta
+                # Certificates on the card
                 try:
                     session = p11.openSession(slot)
                     cert_objs = session.findObjects([(PyKCS11.CKA_CLASS, PyKCS11.CKO_CERTIFICATE)])
@@ -494,18 +489,18 @@ def card_info_service(custom_module: Optional[str] = None) -> Dict[str, Any]:
     return result
 
 
-def pin_guard_service(action: str, value: Optional[int] = None) -> Dict[str, Any]:
-    """Gestiona el contador de PIN Guard (consultar, reiniciar o fijar valor)."""
+def pin_guard_service(action: str, value: int | None = None) -> dict[str, Any]:
+    """Manages the PIN Guard counter (query, reset or set its value)."""
     guard = PinGuard()
     info = card_info_service()
 
     token_k = None
     if info.get("token_info") and info["token_info"].get("serial"):
-        token_k = token_key(info["token_info"]["serial"])
+        token_k = info["token_info"]["serial"]
 
     if action == "reset":
         if token_k:
-            guard.reset(token_k)
+            guard.set_failed(token_k, 0)
         return {
             "success": True,
             "message": t("Contador de fallos de PIN reiniciado a 0."),
@@ -518,14 +513,14 @@ def pin_guard_service(action: str, value: Optional[int] = None) -> Dict[str, Any
                 "error": t("--set debe estar entre 0 y {maximum}.", maximum=CARD_MAX_TRIES),
             }
         if token_k:
-            guard.set_failures(token_k, value)
+            guard.set_failed(token_k, value)
         return {
             "success": True,
             "message": t("Contador fijado a {value} fallos.", value=value),
             "failures": value,
         }
     else:
-        failures = guard.get_failures(token_k) if token_k else 0
+        failures = guard.failed_attempts(token_k) if token_k else 0
         return {
             "success": True,
             "failures": failures,

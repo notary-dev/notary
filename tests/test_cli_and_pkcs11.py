@@ -5,10 +5,9 @@ import sys
 import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from pathlib import Path
-from unittest import mock
 
 import PyKCS11
 from cryptography import x509 as crypto_x509
@@ -183,7 +182,7 @@ class Pkcs11SignerTests(unittest.TestCase):
         finally:
             sys.argv = old
 
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         ca_key = serialization.load_pem_private_key(
             (cls.dir / "test_ca.key").read_bytes(), password=None
         )

@@ -1,20 +1,16 @@
 # Roadmap
 
-Ideas for after the first public release, roughly in priority order. Nothing here is promised.
+Ideas for after the first public release, roughly in priority order. Nothing here is promised. What is already done is in [CHANGELOG.md](CHANGELOG.md).
 
-## 1. English by default
-Today every CLI message, `--help` text, error and source comment is in Spanish.
-- Add `notary/i18n.py` with a Spanish→English catalogue and a `t()` helper.
-- English by default; Spanish with `--lang es` or `NOTARY_LANG=es`.
-- Route `argparse` help, `print` calls and errors through `t()` (about 200 strings, mostly in `info`, `sign`, `verify`, `pin_guard`, `pkcs11_signer`).
-- Tests: English as the default, plus a set with `--lang es` so the Spanish texts stay covered.
-- Optional: translate code comments and docstrings, and the machine-readable verdict (`VEREDICTO` → `VERDICT`).
+## 1. Release
+- Publish to PyPI as `notary-dnie` (`pip install notary-dnie`), tag `v0.1.0` and write the release notes. The package already builds (`python -m build`, `twine check`); it only needs the maintainers' go-ahead.
+- Make the web interface's test signer work from an installed package (today it needs the repository's `tools/`).
 
-## 2. Project hygiene
-- GitHub Actions: run the tests on Windows, Linux and macOS for Python 3.12+.
-- Linting and typing (`ruff`, `mypy`), and a pre-commit config.
-- Publish to PyPI (`pip install notary-dnie`), with a changelog and tagged releases.
-- `SECURITY.md` (how to report a vulnerability) and `CONTRIBUTING.md`.
+## 2. Verifier hardening
+- Check revocation of intermediate certificates, and evaluate `pathLen` and `nameConstraints`.
+- Try every candidate issuer when several certificates share a subject.
+- PAdES: only accept signature dictionaries reachable from `/AcroForm`; accept legitimate incremental updates after the last signature (DSS, form filling) and compare the revisions between signatures.
+- Optional limits on the OCSP/AIA fetches (private addresses, redirects, response size).
 
 ## 3. Features
 - **PAdES-LT / LTA:** write the `/DSS` dictionary with chain and OCSP, and archive timestamps; allow `--ltv` with PAdES.
@@ -22,7 +18,6 @@ Today every CLI message, `--help` text, error and source comment is in Spanish.
 - **CAdES-LTA** (`archiveTimeStamp`) and nested countersignatures.
 - **ECDSA** signers (the DNIe uses RSA, but other eIDs do not).
 - **DocMDP** permissions, so later allowed changes (form filling) do not count as tampering.
-- **Machine-readable output:** `--json` for `verify`, for use in scripts and CI.
 
 ## 4. Known problems
 - DNIe Remote (phone as reader) fails at the PIN step; see "Known limitations" in `docs/DESIGN.md`.

@@ -1,15 +1,15 @@
-"""Comando ``verify``: verifica un archivo de firma CAdES (.csig)."""
+"""``verify`` command: verifies a CAdES signature file (.csig)."""
 
 import json
 import re
 from contextvars import ContextVar
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from hashlib import sha1, sha256, sha384, sha512
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
 
-from asn1crypto import cms, pem, tsp, x509 as asn1_x509
+from asn1crypto import cms, pem, tsp
+from asn1crypto import x509 as asn1_x509
 from cryptography import x509 as crypto_x509
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import hashes
@@ -18,13 +18,13 @@ from cryptography.x509 import ocsp as crypto_ocsp
 
 from notary.cades.ltv import extract_ltv_evidence
 from notary.i18n import t
-from notary.pades import extract_pdf_signatures
 from notary.ocsp import (
     OcspIndeterminate,
     OcspInvalid,
     check_ocsp_revocation,
     verify_ocsp_response,
 )
+from notary.pades import extract_pdf_signatures
 
 _HASH_FUNCTIONS = {
     "sha1": sha1,
@@ -42,16 +42,16 @@ _CRYPTO_HASHES = {
 
 
 class VerificationInvalid(Exception):
-    """La prueba incumple una comprobación criptográfica, temporal o de formato."""
+    """The proof fails a cryptographic, time or format check."""
 
 
 class VerificationIndeterminate(Exception):
-    """No se puede confirmar la validez por falta de confianza o de información."""
+    """Validity cannot be confirmed due to lack of trust or information."""
 
 
 @dataclass
 class CmsCheckResult:
-    """Datos verificados en la Fase 1A (estructura CMS, atributos y firma)."""
+    """Data verified in Phase 1A (CMS structure, attributes and signature)."""
 
     detached: bool
     document: bytes
@@ -60,35 +60,35 @@ class CmsCheckResult:
     signature_label: str
     signer_info: cms.SignerInfo
     signer_cert: asn1_x509.Certificate
-    certificates: List[asn1_x509.Certificate]
-    signing_time: Optional[datetime]
+    certificates: list[asn1_x509.Certificate]
+    signing_time: datetime | None
 
 
 @dataclass
 class TimestampCheckResult:
-    """Datos verificados de un sello de tiempo RFC 3161 (signatureTimeStampToken)."""
+    """Data verified for an RFC 3161 timestamp (signatureTimeStampToken)."""
 
     gen_time: datetime
     tsa_cert: asn1_x509.Certificate
-    tsa_chain: List[asn1_x509.Certificate]
+    tsa_chain: list[asn1_x509.Certificate]
     imprint_algorithm: str
 
 
 def _cert_short_name(cert: asn1_x509.Certificate) -> str:
-    """Devuelve el Common Name del certificado o su subject completo si no tiene CN."""
+    """Returns the certificate's Common Name, or its full subject if it has no CN."""
     subject = cert.subject.native
     if isinstance(subject, dict) and "common_name" in subject:
         return str(subject["common_name"])
     return cert.subject.human_friendly
 
 
-def _format_chain(chain: List[asn1_x509.Certificate]) -> str:
-    """Formatea una cadena de certificados como 'Hoja -> Intermedia -> Raíz'."""
+def _format_chain(chain: list[asn1_x509.Certificate]) -> str:
+    """Formats a certificate chain as 'Leaf -> Intermediate -> Root'."""
     return " -> ".join(_cert_short_name(c) for c in chain)
 
 
 def parse_evaluation_time(at_str: str) -> datetime:
-    """Convierte una cadena ISO 8601 (--at) a datetime con zona horaria UTC."""
+    """Converts an ISO 8601 string (--at) to a datetime with UTC timezone."""
     cleaned = at_str.strip()
     if cleaned.endswith("Z") or cleaned.endswith("z"):
         cleaned = cleaned[:-1] + "+00:00"
@@ -102,15 +102,15 @@ def parse_evaluation_time(at_str: str) -> datetime:
             )
         ) from error
     if dt.tzinfo is None:
-        dt = dt.replace(tzinfo=timezone.utc)
-    return dt.astimezone(timezone.utc)
+        dt = dt.replace(tzinfo=UTC)
+    return dt.astimezone(UTC)
 
 
-def load_trust_certificates(paths: Optional[List[str]]) -> List[asn1_x509.Certificate]:
-    """Carga uno o varios archivos de certificados de confianza (PEM o DER)."""
+def load_trust_certificates(paths: list[str] | None) -> list[asn1_x509.Certificate]:
+    """Loads one or more trusted certificate files (PEM or DER)."""
     if not paths:
         return []
-    trusted: List[asn1_x509.Certificate] = []
+    trusted: list[asn1_x509.Certificate] = []
     for path_str in paths:
         try:
             raw = Path(path_str).read_bytes()
@@ -149,7 +149,7 @@ def load_trust_certificates(paths: Optional[List[str]]) -> List[asn1_x509.Certif
 
 
 def _is_ca_certificate(cert: asn1_x509.Certificate) -> bool:
-    """Comprueba que el certificado puede emitir otros: ca=True y, si declara KeyUsage, keyCertSign."""
+    """Checks that the certificate can issue others: ca=True and, if it declares KeyUsage, keyCertSign."""
     bc = cert.basic_constraints_value
     if bc is None or bc["ca"].native is not True:
         return False
@@ -174,7 +174,7 @@ def _verify_cert_signature(
     child: asn1_x509.Certificate,
     issuer: asn1_x509.Certificate,
 ) -> None:
-    """Verifica criptográficamente que ``child`` fue firmado por ``issuer``."""
+    """Cryptographically verifies that ``child`` was signed by ``issuer``."""
     try:
         crypto_child = crypto_x509.load_der_x509_certificate(child.dump())
         crypto_issuer = crypto_x509.load_der_x509_certificate(issuer.dump())
@@ -199,11 +199,11 @@ def _verify_cert_signature(
 
 def verify_certificate_chain(
     leaf: asn1_x509.Certificate,
-    embedded_certs: List[asn1_x509.Certificate],
-    trust_certs: List[asn1_x509.Certificate],
+    embedded_certs: list[asn1_x509.Certificate],
+    trust_certs: list[asn1_x509.Certificate],
     role_label: str = "firmante",
-) -> List[asn1_x509.Certificate]:
-    """Construye y verifica la cadena X.509 desde ``leaf`` hasta un ancla en ``trust_certs``."""
+) -> list[asn1_x509.Certificate]:
+    """Builds and verifies the X.509 chain from ``leaf`` to an anchor in ``trust_certs``."""
     role = t(role_label)
     if not trust_certs:
         raise VerificationIndeterminate(
@@ -214,7 +214,7 @@ def verify_certificate_chain(
         )
 
     trust_by_der = {c.dump(): c for c in trust_certs}
-    pool: List[asn1_x509.Certificate] = []
+    pool: list[asn1_x509.Certificate] = []
     seen_pool = set()
     for cert in list(trust_certs) + list(embedded_certs):
         der = cert.dump()
@@ -222,7 +222,7 @@ def verify_certificate_chain(
             seen_pool.add(der)
             pool.append(cert)
 
-    chain: List[asn1_x509.Certificate] = [leaf]
+    chain: list[asn1_x509.Certificate] = [leaf]
     visited = {leaf.dump()}
 
     while chain[-1].dump() not in trust_by_der:
@@ -260,14 +260,14 @@ def verify_certificate_chain(
         chain.append(issuer)
         visited.add(issuer.dump())
 
-    # Si el certificado alcanzado en --trust tiene su propio emisor dentro de --trust,
-    # completamos la cadena hasta la raíz de --trust.
+    # If the certificate reached in --trust has its own issuer inside --trust,
+    # we complete the chain up to the root of --trust.
     while True:
         anchor = chain[-1]
         if anchor.issuer == anchor.subject:
-            # Un ancla de confianza no necesita comprobar su autofirma (RFC 5280, 6.1):
-            # raíces antiguas (Apple, ACCV) van firmadas con SHA-1, que la biblioteca
-            # no verifica, y daban INVALID sin ser un problema real.
+            # A trust anchor does not need its self-signature checked (RFC 5280, 6.1):
+            # old roots (Apple, ACCV) are signed with SHA-1, which the library
+            # does not verify, and they gave INVALID without being a real problem.
             if not _is_ca_certificate(anchor):
                 raise VerificationInvalid(
                     t("la raíz '{name}' no tiene BasicConstraints CA=TRUE", name=_cert_short_name(anchor))
@@ -293,11 +293,11 @@ def verify_certificate_chain(
 
 
 def verify_chain_validity_at(
-    chain: List[asn1_x509.Certificate],
+    chain: list[asn1_x509.Certificate],
     eval_time: datetime,
     role_label: str = "firmante",
 ) -> None:
-    """Comprueba que todos los certificados de ``chain`` eran vigentes en ``eval_time``."""
+    """Checks that all certificates in ``chain`` were valid at ``eval_time``."""
     for cert in chain:
         validity = cert["tbs_certificate"]["validity"]
         not_before: datetime = validity["not_before"].native
@@ -329,8 +329,8 @@ def verify_chain_validity_at(
 
 def _parse_signed_data(
     proof_bytes: bytes, signer_index: int = 0
-) -> Tuple[cms.SignedData, cms.SignerInfo]:
-    """Parsea el contenedor CMS ContentInfo y extrae SignedData y el SignerInfo indicado."""
+) -> tuple[cms.SignedData, cms.SignerInfo]:
+    """Parses the CMS ContentInfo container and extracts SignedData and the given SignerInfo."""
     if not proof_bytes:
         raise VerificationInvalid(t("el archivo de firma está vacío"))
     try:
@@ -356,19 +356,19 @@ def _parse_signed_data(
 
 
 def count_signers(proof_bytes: bytes) -> int:
-    """Número de firmantes (``SignerInfo``) del archivo; lanza VerificationInvalid si no es CMS."""
+    """Number of signers (``SignerInfo``) in the file; raises VerificationInvalid if it is not CMS."""
     signed_data, _ = _parse_signed_data(proof_bytes)
     return len(signed_data["signer_infos"])
 
 
 def _resolve_document(
     signed_data: cms.SignedData,
-    content_path: Optional[str],
-    content_bytes: Optional[bytes] = None,
-) -> Tuple[bool, bytes]:
-    """Obtiene los bytes del documento (detached o attached) y comprueba coherencia.
+    content_path: str | None,
+    content_bytes: bytes | None = None,
+) -> tuple[bool, bytes]:
+    """Gets the document bytes (detached or attached) and checks their consistency.
 
-    ``content_bytes`` lo usa PAdES: son los bytes del PDF cubiertos por ``/ByteRange``.
+    ``content_bytes`` is used by PAdES: they are the PDF bytes covered by ``/ByteRange``.
     """
     encap_info = signed_data["encap_content_info"]
     if encap_info["content_type"].native != "data":
@@ -413,9 +413,9 @@ def _resolve_document(
     return False, encap_content
 
 
-def _extract_certificates(signed_data: cms.SignedData) -> List[asn1_x509.Certificate]:
-    """Extrae los certificados X.509 incluidos en SignedData.certificates."""
-    certs: List[asn1_x509.Certificate] = []
+def _extract_certificates(signed_data: cms.SignedData) -> list[asn1_x509.Certificate]:
+    """Extracts the X.509 certificates included in SignedData.certificates."""
+    certs: list[asn1_x509.Certificate] = []
     if signed_data["certificates"].native is None:
         return certs
     for choice in signed_data["certificates"]:
@@ -426,9 +426,9 @@ def _extract_certificates(signed_data: cms.SignedData) -> List[asn1_x509.Certifi
 
 def _find_signer_certificate(
     signer_info: cms.SignerInfo,
-    certificates: List[asn1_x509.Certificate],
-) -> Optional[asn1_x509.Certificate]:
-    """Localiza el certificado del firmante a partir de SignerInfo.sid."""
+    certificates: list[asn1_x509.Certificate],
+) -> asn1_x509.Certificate | None:
+    """Locates the signer's certificate from SignerInfo.sid."""
     sid = signer_info["sid"]
     if sid.name == "issuer_and_serial_number":
         issuer = sid.chosen["issuer"]
@@ -444,13 +444,13 @@ def _find_signer_certificate(
     return None
 
 
-def _collect_signed_attributes(signer_info: cms.SignerInfo) -> Dict[str, cms.CMSAttribute]:
-    """Recorre signed_attrs y comprueba que existen los atributos obligatorios."""
+def _collect_signed_attributes(signer_info: cms.SignerInfo) -> dict[str, cms.CMSAttribute]:
+    """Goes through signed_attrs and checks that the mandatory attributes are present."""
     signed_attrs = signer_info["signed_attrs"]
     if signed_attrs.native is None or len(signed_attrs) == 0:
         raise VerificationInvalid(t("SignerInfo no contiene atributos firmados (signedAttrs)"))
 
-    attrs: Dict[str, cms.CMSAttribute] = {}
+    attrs: dict[str, cms.CMSAttribute] = {}
     for attr in signed_attrs:
         name = attr["type"].native
         if name in attrs:
@@ -462,11 +462,11 @@ def _collect_signed_attributes(signer_info: cms.SignerInfo) -> Dict[str, cms.CMS
 
 
 def _verify_signing_certificate_attr(
-    attrs: Dict[str, cms.CMSAttribute],
+    attrs: dict[str, cms.CMSAttribute],
     signer_cert: asn1_x509.Certificate,
     require_attribute: bool = True,
 ) -> None:
-    """Comprueba signingCertificateV2 (o signingCertificate v1) frente al certificado."""
+    """Checks signingCertificateV2 (or signingCertificate v1) against the certificate."""
     cert_der = signer_cert.dump()
 
     if "signing_certificate_v2" in attrs:
@@ -509,7 +509,7 @@ def _verify_signing_certificate_attr(
 
 
 def _signed_attributes_set_of_der(signed_attrs: cms.CMSAttributes) -> bytes:
-    """Devuelve la codificación DER SET OF (0x31) de signed_attrs para verificar la firma."""
+    """Returns the DER SET OF (0x31) encoding of signed_attrs to verify the signature."""
     raw = signed_attrs.dump()
     if raw.startswith(b"\xa0"):
         return b"\x31" + raw[1:]
@@ -524,7 +524,7 @@ def _verify_mathematical_signature(
     signer_cert: asn1_x509.Certificate,
     digest_alg: str,
 ) -> str:
-    """Verifica criptográficamente SignerInfo.signature sobre SET OF de signed_attrs."""
+    """Cryptographically verifies SignerInfo.signature over the SET OF signed_attrs."""
     hash_cls = _CRYPTO_HASHES.get(digest_alg)
     if hash_cls is None:
         raise VerificationInvalid(
@@ -558,12 +558,12 @@ def _verify_mathematical_signature(
 
 def verify_cms_core(
     proof_bytes: bytes,
-    content_path: Optional[str] = None,
+    content_path: str | None = None,
     signer_index: int = 0,
-    content_bytes: Optional[bytes] = None,
+    content_bytes: bytes | None = None,
     require_signing_cert: bool = True,
 ) -> CmsCheckResult:
-    """Ejecuta las comprobaciones de Fase 1A: formato, resumen, atributos y firma."""
+    """Runs the Phase 1A checks: format, digest, attributes and signature."""
     signed_data, signer_info = _parse_signed_data(proof_bytes, signer_index)
     detached, document = _resolve_document(signed_data, content_path, content_bytes)
 
@@ -604,7 +604,7 @@ def verify_cms_core(
     _check_signer_usage(signer_cert)
     _verify_signing_certificate_attr(attrs, signer_cert, require_attribute=require_signing_cert)
 
-    signing_time: Optional[datetime] = None
+    signing_time: datetime | None = None
     if "signing_time" in attrs:
         raw_time = attrs["signing_time"]["values"][0].native
         if isinstance(raw_time, datetime):
@@ -625,12 +625,12 @@ def verify_cms_core(
     )
 
 
-def _extract_timestamp_token(signer_info: cms.SignerInfo) -> Optional[cms.ContentInfo]:
-    """Extrae el atributo no firmado signatureTimeStampToken si está presente."""
+def _extract_timestamp_token(signer_info: cms.SignerInfo) -> cms.ContentInfo | None:
+    """Extracts the signatureTimeStampToken unsigned attribute if present."""
     unsigned_attrs = signer_info["unsigned_attrs"]
     if unsigned_attrs.native is None:
         return None
-    tokens: List[cms.ContentInfo] = []
+    tokens: list[cms.ContentInfo] = []
     for attr in unsigned_attrs:
         if attr["type"].native == "signature_time_stamp_token":
             if len(attr["values"]) == 0:
@@ -645,7 +645,7 @@ def _extract_timestamp_token(signer_info: cms.SignerInfo) -> Optional[cms.Conten
 
 
 def _check_tsa_extended_key_usage(tsa_cert: asn1_x509.Certificate) -> None:
-    """Comprueba que el certificado de la TSA tiene ExtendedKeyUsage time_stamping (RFC 3161)."""
+    """Checks that the TSA certificate has ExtendedKeyUsage time_stamping (RFC 3161)."""
     eku = tsa_cert.extended_key_usage_value
     if eku is None or "time_stamping" not in set(eku.native):
         raise VerificationInvalid(
@@ -668,9 +668,9 @@ def _check_tsa_extended_key_usage(tsa_cert: asn1_x509.Certificate) -> None:
 def verify_timestamp_token(
     signer_info: cms.SignerInfo,
     document: bytes,
-    trust_certs: List[asn1_x509.Certificate],
-) -> Optional[TimestampCheckResult]:
-    """Verifica el sello RFC 3161: imprint sobre signatureValue, firma de la TSA y cadena."""
+    trust_certs: list[asn1_x509.Certificate],
+) -> TimestampCheckResult | None:
+    """Verifies the RFC 3161 timestamp: imprint over signatureValue, TSA signature and chain."""
     token = _extract_timestamp_token(signer_info)
     if token is None:
         return None
@@ -741,8 +741,8 @@ def verify_timestamp_token(
     if tsa_attrs["message_digest"]["values"][0].native != tsa_hash_fn(tst_der).digest():
         raise VerificationInvalid(t("messageDigest del token TSA no coincide con el TSTInfo"))
 
-    # RFC 3161 (2.4.1) obliga a la TSA a firmar el ESSCertID de su certificado:
-    # sin él, un atacante podría cambiar el certificado indicado en el token.
+    # RFC 3161 (2.4.1) requires the TSA to sign the ESSCertID of its certificate:
+    # without it, an attacker could change the certificate named in the token.
     _verify_signing_certificate_attr(tsa_attrs, tsa_cert, require_attribute=True)
     _verify_mathematical_signature(tsa_si, tsa_cert, tsa_digest_alg)
     _check_tsa_extended_key_usage(tsa_cert)
@@ -761,16 +761,16 @@ def verify_timestamp_token(
     )
 
 
-def check_tsa_revocation(ts_result: TimestampCheckResult) -> Optional[Tuple[str, str]]:
-    """Consulta por OCSP si el certificado de la TSA estaba revocado al generar el sello.
+def check_tsa_revocation(ts_result: TimestampCheckResult) -> tuple[str, str] | None:
+    """Checks via OCSP whether the TSA certificate was revoked when the timestamp was generated.
 
-    Devuelve ``None`` si no hay a quién consultar (sin URL OCSP o sin emisor en la
-    cadena) y ``(estado, url)`` en otro caso. Una revocación posterior a ``gen_time``
-    no invalida el sello. Es una comprobación de mejor esfuerzo: solo una revocación
-    confirmada da INVALID. Si el OCSP no responde, responde UNKNOWN o el certificado de
-    la TSA ya caducó (lo normal en sellos antiguos, para eso existe LTV) se informa de
-    que no se pudo consultar, sin cambiar el veredicto: varias TSA reales (FreeTSA,
-    Certum) tienen un OCSP defectuoso y, si no, sus sellos nunca saldrían VALID.
+    Returns ``None`` if there is nobody to ask (no OCSP URL or no issuer in the
+    chain), and ``(status, url)`` otherwise. A revocation after ``gen_time``
+    does not invalidate the timestamp. It is a best-effort check: only a confirmed revocation
+    gives INVALID. If the OCSP does not answer, answers UNKNOWN, or the certificate of
+    the TSA has expired (normal for old timestamps; LTV exists for that), it is reported
+    that it could not be checked, without changing the verdict: several real TSAs (FreeTSA,
+    Certum) have a faulty OCSP and, otherwise, their timestamps would never come out VALID.
     """
     chain = ts_result.tsa_chain
     if len(chain) < 2:
@@ -780,22 +780,22 @@ def check_tsa_revocation(ts_result: TimestampCheckResult) -> Optional[Tuple[str,
         return check_ocsp_revocation(tsa_cert, issuer, eval_time=ts_result.gen_time)
     except OcspInvalid as error:
         raise VerificationInvalid(t("certificado de la TSA: {error}", error=error)) from error
-    except Exception as error:  # OcspIndeterminate o un fallo al leer lo que manda el servidor
+    except Exception as error:  # OcspIndeterminate or a failure reading what the server sends
         return (t("NO CONSULTABLE ({error})", error=error), "")
 
 
 def _check_embedded_ocsp(
     signer_cert: asn1_x509.Certificate,
     issuer_cert: asn1_x509.Certificate,
-    responses: List[bytes],
+    responses: list[bytes],
     eval_time: datetime,
     tsa_time: datetime,
-) -> Optional[str]:
-    """Valida la respuesta OCSP incrustada (LTV) del firmante, sin red.
+) -> str | None:
+    """Validates the signer's embedded OCSP response (LTV), without network.
 
-    Devuelve ``None`` si ninguna respuesta incrustada corresponde al firmante.
-    La respuesta debe haberse producido después del sello de tiempo: una anterior
-    no descarta que el certificado se revocara entre su emisión y el sello.
+    Returns ``None`` if no embedded response matches the signer.
+    The response must have been produced after the timestamp: an earlier one
+    does not rule out the certificate being revoked between its issuance and the timestamp.
     """
     for response_der in responses:
         try:
@@ -831,7 +831,7 @@ def _check_embedded_ocsp(
     return None
 
 
-_REPORT: ContextVar[Optional[dict]] = ContextVar("notary_verify_report", default=None)
+_REPORT: ContextVar[dict | None] = ContextVar("notary_verify_report", default=None)
 _ECHO: ContextVar[bool] = ContextVar("notary_verify_echo", default=True)
 _AUTO = object()
 _STEP_FIELDS = {
@@ -879,11 +879,11 @@ def _begin_signer() -> None:
 
 def verify_with_report(
     proof: str,
-    content: Optional[str] = None,
-    trust: Optional[List[str]] = None,
-    at: Optional[str] = None,
+    content: str | None = None,
+    trust: list[str] | None = None,
+    at: str | None = None,
     echo: bool = True,
-) -> Tuple[int, dict]:
+) -> tuple[int, dict]:
     """Verifies ``proof`` and returns ``(exit_code, report)``.
 
     ``report`` is JSON-serialisable: ``verdict`` (VALID/INVALID/INDETERMINATE, always the one of
@@ -908,9 +908,9 @@ def verify_with_report(
 
 def verify_json(
     proof: str,
-    content: Optional[str] = None,
-    trust: Optional[List[str]] = None,
-    at: Optional[str] = None,
+    content: str | None = None,
+    trust: list[str] | None = None,
+    at: str | None = None,
 ) -> int:
     """Verifies ``proof`` and prints only the JSON report; the exit code is the usual one."""
     code, report = verify_with_report(proof, content=content, trust=trust, at=at, echo=False)
@@ -920,11 +920,11 @@ def verify_json(
 
 def run_verify(
     proof: str,
-    content: Optional[str] = None,
-    trust: Optional[List[str]] = None,
-    at: Optional[str] = None,
+    content: str | None = None,
+    trust: list[str] | None = None,
+    at: str | None = None,
 ) -> int:
-    """Verifica ``proof``; cualquier fallo inesperado de parseo se convierte en INVALID."""
+    """Verifies ``proof``; any unexpected parsing failure becomes INVALID."""
     try:
         return _run_verify(proof, content=content, trust=trust, at=at)
     except Exception as error:
@@ -934,12 +934,12 @@ def run_verify(
 
 def _run_verify(
     proof: str,
-    content: Optional[str] = None,
-    trust: Optional[List[str]] = None,
-    at: Optional[str] = None,
+    content: str | None = None,
+    trust: list[str] | None = None,
+    at: str | None = None,
 ) -> int:
-    """Verifica ``proof`` e imprime el desglose paso a paso y el veredicto final."""
-    explicit_time: Optional[datetime] = None
+    """Verifies ``proof`` and prints the step-by-step breakdown and the final verdict."""
+    explicit_time: datetime | None = None
     if at is not None:
         try:
             explicit_time = parse_evaluation_time(at)
@@ -965,8 +965,8 @@ def _run_verify(
     if signer_count == 1:
         return _verify_signer(proof_bytes, 0, 1, content, trust, explicit_time)
 
-    # Varias firmas en paralelo: cada una se verifica por separado y el veredicto
-    # global es el peor de todos (INVALID > INDETERMINATE > VALID).
+    # Several parallel signatures: each one is verified separately and the overall verdict
+    # is the worst of all of them (INVALID > INDETERMINATE > VALID).
     codes = []
     for index in range(signer_count):
         _say(t("=== Firmante {index} de {count} ===", index=index + 1, count=signer_count))
@@ -977,7 +977,7 @@ def _run_verify(
 
 
 def _print_verdict(verdict: str, detail) -> None:
-    """Imprime la línea de veredicto: ``VERDICT: <estado> — <detalle>`` (``VEREDICTO`` en español)."""
+    """Prints the verdict line: ``VERDICT: <status> — <detail>`` (``VEREDICTO`` in Spanish)."""
     report = _REPORT.get()
     if report is not None:
         if not report["signers"] or report["signers"][-1]["status"] is not None:
@@ -988,8 +988,8 @@ def _print_verdict(verdict: str, detail) -> None:
         print(f"{t('VEREDICTO')}: {verdict} — {detail}")
 
 
-def _print_final_verdict(codes: List[int], noun: str) -> int:
-    """Veredicto global de varias firmas: el peor de todos (INVALID > INDETERMINATE > VALID)."""
+def _print_final_verdict(codes: list[int], noun: str) -> int:
+    """Overall verdict of several signatures: the worst of all (INVALID > INDETERMINATE > VALID)."""
     names = {0: "VALID", 1: "INVALID", 2: "INDETERMINATE"}
     worst = 1 if 1 in codes else (2 if 2 in codes else 0)
     summary = ", ".join(f"{i + 1}: {names[c]}" for i, c in enumerate(codes))
@@ -1003,17 +1003,17 @@ def _print_final_verdict(codes: List[int], noun: str) -> int:
 
 def _verify_pdf(
     pdf_bytes: bytes,
-    trust: Optional[List[str]],
-    explicit_time: Optional[datetime],
+    trust: list[str] | None,
+    explicit_time: datetime | None,
 ) -> int:
-    """Verifica todas las firmas PAdES de un PDF."""
+    """Verifies all PAdES signatures of a PDF."""
     try:
         signatures = extract_pdf_signatures(pdf_bytes)
     except ValueError as error:
         _print_verdict("INVALID", error)
         return 1
 
-    codes: List[int] = []
+    codes: list[int] = []
     for index, signature in enumerate(signatures):
         if len(signatures) > 1:
             _say(t("=== Firma PDF {index} de {count} ===", index=index + 1, count=len(signatures)))
@@ -1046,14 +1046,14 @@ def _verify_signer(
     proof_bytes: bytes,
     signer_index: int,
     signer_count: int,
-    content: Optional[str],
-    trust: Optional[List[str]],
-    explicit_time: Optional[datetime],
-    content_bytes: Optional[bytes] = None,
-    format_label: Optional[str] = None,
+    content: str | None,
+    trust: list[str] | None,
+    explicit_time: datetime | None,
+    content_bytes: bytes | None = None,
+    format_label: str | None = None,
     require_signing_cert: bool = True,
 ) -> int:
-    """Verifica un ``SignerInfo`` e imprime el desglose paso a paso y su veredicto."""
+    """Verifies a ``SignerInfo`` and prints its step-by-step breakdown and verdict."""
     _begin_signer()
     try:
         core_result = verify_cms_core(
@@ -1137,7 +1137,7 @@ def _verify_signer(
             eval_time = ts_result.gen_time
             eval_source = t("hora TSA ({time})", time=eval_time.strftime("%Y-%m-%d %H:%M:%S UTC"))
         else:
-            eval_time = datetime.now(timezone.utc)
+            eval_time = datetime.now(UTC)
             eval_source = t("hora actual UTC ({time})", time=eval_time.strftime("%Y-%m-%d %H:%M:%S UTC"))
 
         verify_chain_validity_at(signer_chain, eval_time, role_label="firmante")

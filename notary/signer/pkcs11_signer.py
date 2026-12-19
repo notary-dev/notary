@@ -1,10 +1,11 @@
-"""Firmante PKCS#11 para el DNIe: selecciona CertFirmaDigital y protege el PIN."""
+"""PKCS#11 signer for the DNIe: selects CertFirmaDigital and protects the PIN."""
 
 import getpass
-from typing import Callable, Optional, Tuple
+from collections.abc import Callable
 
 import PyKCS11
-from asn1crypto import algos, x509 as asn1_x509
+from asn1crypto import algos
+from asn1crypto import x509 as asn1_x509
 from cryptography import x509 as crypto_x509
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import padding
@@ -23,7 +24,7 @@ from notary.signer.base import Signer
 
 
 def check_pin_security_flags(flags: int) -> None:
-    """Aborta antes de pedir el PIN si el DNIe está bloqueado o en su último intento."""
+    """Aborts before asking for the PIN if the DNIe is locked or on its last attempt."""
     if flags & CKF_USER_PIN_LOCKED:
         raise RuntimeError(
             t(
@@ -41,7 +42,7 @@ def check_pin_security_flags(flags: int) -> None:
 
 
 def build_sha256_digest_info(digest: bytes) -> bytes:
-    """Empaqueta un resumen SHA-256 de 32 bytes en una estructura DER DigestInfo (RFC 8017)."""
+    """Wraps a 32-byte SHA-256 digest in a DER DigestInfo structure (RFC 8017)."""
     if len(digest) != 32:
         raise ValueError(t("El resumen SHA-256 debe tener exactamente 32 bytes."))
     return algos.DigestInfo(
@@ -53,19 +54,19 @@ def build_sha256_digest_info(digest: bytes) -> bytes:
 
 
 def _default_pin_prompt() -> str:
-    """Solicita el PIN de forma oculta por terminal mediante getpass."""
+    """Asks for the PIN hidden in the terminal using getpass."""
     return getpass.getpass(t("Introduce el PIN del DNIe: "))
 
 
 class PKCS11Signer(Signer):
-    """Implementación de ``Signer`` que firma dentro del chip del DNIe vía PKCS#11."""
+    """``Signer`` implementation that signs inside the DNIe chip via PKCS#11."""
 
     def __init__(
         self,
-        module_path: Optional[str] = None,
+        module_path: str | None = None,
         pin_provider: Callable[[], str] = _default_pin_prompt,
         p11_factory: Callable[[], PyKCS11.PyKCS11Lib] = PyKCS11.PyKCS11Lib,
-        guard: Optional[PinGuard] = None,
+        guard: PinGuard | None = None,
     ) -> None:
         self._module_path = find_pkcs11_module(module_path)
         self._pin_provider = pin_provider
@@ -73,8 +74,8 @@ class PKCS11Signer(Signer):
         self._p11.load(self._module_path)
         self._session = None
 
-        # Seguir exactamente la secuencia de notary info: getSlotList() + una única
-        # llamada a getSlotInfo(slot) para inicializar la ranura sin reiniciar el pipe.
+        # Follow exactly the notary info sequence: getSlotList() + a single
+        # getSlotInfo(slot) call to initialise the slot without restarting the pipe.
         present_slots = []
         all_slots = self._p11.getSlotList()
         for s in all_slots:
@@ -99,8 +100,8 @@ class PKCS11Signer(Signer):
 
         token_info = self._p11.getTokenInfo(self._slot)
         check_pin_security_flags(token_info.flags)
-        # Con CKF_PROTECTED_AUTHENTICATION_PATH el PIN se escribe fuera de la aplicación
-        # (teclado del lector, ventana del módulo o móvil) y C_Login debe recibir NULL.
+        # With CKF_PROTECTED_AUTHENTICATION_PATH the PIN is entered outside the application
+        # (reader keypad, module window or phone) and C_Login must receive NULL.
         self._protected_path = bool(token_info.flags & CKF_PROTECTED_AUTHENTICATION_PATH)
         self._guard = guard if guard is not None else PinGuard()
         self._token_serial = str(token_info.serialNumber).strip()
@@ -115,7 +116,7 @@ class PKCS11Signer(Signer):
             raise
 
     def close(self) -> None:
-        """Cierra la sesión PKCS#11 si sigue abierta."""
+        """Closes the PKCS#11 session if it is still open."""
         if getattr(self, "_session", None) is not None:
             try:
                 self._session.closeSession()
@@ -128,8 +129,8 @@ class PKCS11Signer(Signer):
 
     def _load_signature_certificate(
         self, session
-    ) -> Tuple[asn1_x509.Certificate, bytes, str]:
-        """Lee en sesión pública (sin PIN) el certificado de firma (CertFirmaDigital)."""
+    ) -> tuple[asn1_x509.Certificate, bytes, str]:
+        """Reads the signing certificate (CertFirmaDigital) in a public session (no PIN)."""
         cert_objects = session.findObjects(
             [(PyKCS11.CKA_CLASS, PyKCS11.CKO_CERTIFICATE)]
         )
@@ -138,7 +139,7 @@ class PKCS11Signer(Signer):
                 t("No se han encontrado certificados X.509 en el DNIe.")
             )
 
-        fallback_match: Optional[Tuple[asn1_x509.Certificate, bytes, str]] = None
+        fallback_match: tuple[asn1_x509.Certificate, bytes, str] | None = None
         for obj in cert_objects:
             attrs = session.getAttributeValue(
                 obj,
@@ -166,7 +167,7 @@ class PKCS11Signer(Signer):
         )
 
     def _find_private_key(self, session):
-        """Localiza el objeto de clave privada que corresponde al certificado de firma."""
+        """Locates the private key object that matches the signing certificate."""
         if self._cert_id:
             keys = session.findObjects(
                 [
@@ -210,11 +211,11 @@ class PKCS11Signer(Signer):
         )
 
     def get_certificate(self) -> asn1_x509.Certificate:
-        """Devuelve el certificado X.509 de firma del DNIe."""
+        """Returns the DNIe's X.509 signing certificate."""
         return self._certificate
 
     def sign_hash(self, digest: bytes) -> bytes:
-        """Pide al DNIe que firme ``digest`` (SHA-256) con RSA PKCS#1 v1.5 sin reintentos."""
+        """Asks the DNIe to sign ``digest`` (SHA-256) with RSA PKCS#1 v1.5, without retries."""
         digest_info = build_sha256_digest_info(digest)
 
         self._guard.check_allowed(self._token_serial)
@@ -256,7 +257,7 @@ class PKCS11Signer(Signer):
                 self._guard.record_success(self._token_serial)
                 print(t("[+] PIN aceptado por el DNIe."))
             except KeyboardInterrupt:
-                # Si el PIN llegó a la tarjeta, ya descontó un intento: por seguridad se cuenta.
+                # If the PIN reached the card, it already counted one attempt: for safety it is counted.
                 failed = self._guard.record_failure(self._token_serial)
                 print(
                     "\n"
@@ -305,7 +306,7 @@ class PKCS11Signer(Signer):
                     pass
             self.close()
 
-        # Comprobar que la firma devuelta por la tarjeta verifica con el certificado público.
+        # Check that the signature returned by the card verifies with the public certificate.
         crypto_cert = crypto_x509.load_der_x509_certificate(self._certificate.dump())
         crypto_cert.public_key().verify(
             signature,

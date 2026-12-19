@@ -1,10 +1,12 @@
 <p align="center"><img src="docs/assets/logo.png" alt="notary logo" width="140"></p>
 
+<p align="center"><a href="https://github.com/notary-dev/notary/actions/workflows/ci.yml"><img src="https://github.com/notary-dev/notary/actions/workflows/ci.yml/badge.svg" alt="CI"></a></p>
+
 # notary
 
 Command-line tool that inspects the Spanish national eID (DNIe, `info`), signs documents producing standard CAdES-T signatures with RFC 3161 timestamps (`sign`), and verifies signatures made by itself, by a second signer, or by official tools such as AutoFirma (`verify`).
 
-> **Status:** all three commands are implemented (`info`; `sign` with a DNIe or a software signer; `verify` with X.509 chain validation, RFC 3161 timestamp checks, `--at` time evaluation and OCSP revocation checking), plus CAdES-LT (`--ltv`), parallel co-signatures (`cosign`) and PAdES (signing inside a PDF). 143 unit tests cover them.
+> **Status:** all three commands are implemented (`info`; `sign` with a DNIe or a software signer; `verify` with X.509 chain validation, RFC 3161 timestamp checks, `--at` time evaluation and OCSP revocation checking), plus CAdES-LT (`--ltv`), parallel co-signatures (`cosign`) and PAdES (signing inside a PDF). The web interface and `verify --json` are covered by the test suite too (200+ tests).
 >
 > **Disclaimer:** `notary` is an educational implementation. It has not been audited or certified and makes no claim of legal validity. For official procedures use AutoFirma or another qualified tool.
 
@@ -14,7 +16,7 @@ Command-line tool that inspects the Spanish national eID (DNIe, `info`), signs d
 > - **Roadmap:** [ROADMAP.md](ROADMAP.md)
 > - **Testing with a real DNIe:** [docs/PRUEBAS_DNIE.md](docs/PRUEBAS_DNIE.md) is a step-by-step guide (setup, every command with its expected result, cases that must fail).
 >
-> The design and testing documents, and the CLI messages (for example `VEREDICTO: VALID`), are currently in Spanish.
+> The testing guide with a real DNIe (`docs/PRUEBAS_DNIE.md`) is still in Spanish; everything else is in English.
 
 ## Requirements
 
@@ -44,7 +46,7 @@ source .venv/bin/activate       # macOS, Linux
 pip install -e .
 ```
 
-`pip install -e .` installs the dependencies (`PyKCS11`, `asn1crypto`, `cryptography`, `requests`, and `pypdf`, the latter only to read PDF structure) and creates the `notary` executable. You can also run `python -m notary ...` from the repository root.
+`pip install -e .` (a PyPI package, `notary-dnie`, is planned) installs the dependencies (`PyKCS11`, `asn1crypto`, `cryptography`, `requests`, `Flask` for the web interface, and `pypdf`, the latter only to read PDF structure) and creates the `notary` executable. You can also run `python -m notary ...` from the repository root.
 
 ## Usage
 
@@ -52,7 +54,7 @@ pip install -e .
 notary web    [--host HOST] [--port PORT] [--no-browser]
 notary info   [--module PATH]
 notary sign   <file> [--format detached|attached|pades] [--tsa URL ...] [--out FILE] [--module PATH] [--key KEY.pem --cert CERT.pem] [--no-timestamp]
-notary verify <proof.csig> [--content FILE] [--trust FILE ...] [--at TIME]
+notary verify <proof.csig> [--content FILE] [--trust FILE ...] [--at TIME] [--json]
 notary cosign <proof.csig> <file> [--tsa URL ...] [--out FILE] [--module PATH] [--key KEY.pem --cert CERT.pem] [--ltv [--chain CERT ...]]
 ```
 `sign` and `cosign` also accept `--ltv [--chain CERT ...]` (see below).
@@ -112,7 +114,7 @@ notary verify contract.signed.pdf --trust ACRaiz2.crt AC006.crt <TSA root>
 - `--format pades` cannot be combined with `--ltv` or `cosign`. The signature is invisible: a PDF reader shows it in its signatures panel, not on the page.
 
 ### 3. Verification (`notary verify`)
-Verifies step by step a `.csig` file (`detached` or `attached`, your own, a second signer's or AutoFirma's) or a signed PDF (PAdES; if the file starts with `%PDF-`, all its signatures are verified) and prints `VEREDICTO: VALID` (exit code `0`), `VEREDICTO: INVALID` (`1`) or `VEREDICTO: INDETERMINATE` (`2`):
+Verifies step by step a `.csig` file (`detached` or `attached`, your own, a second signer's or AutoFirma's) or a signed PDF (PAdES; if the file starts with `%PDF-`, all its signatures are verified) and prints `VERDICT: VALID` (exit code `0`), `VERDICT: INVALID` (`1`) or `VERDICT: INDETERMINATE` (`2`):
 1. CMS `SignedData` structure, and consistency of `detached`/`attached` mode with `--content`.
 2. Document digest against `messageDigest`.
 3. Signer certificate and its match with `signingCertificateV2` (or `signingCertificate`).
@@ -126,6 +128,21 @@ Example:
 ```
 notary verify document.pdf.csig --content document.pdf --trust ACRaiz2.crt AC006.crt freetsa_root.crt
 ```
+
+With `--json` nothing but a JSON document is printed, for scripts and CI. The exit code is the same, and `verdict` always agrees with it:
+```
+{
+  "verdict": "VALID",
+  "exit_code": 0,
+  "message": "VALID — signed by ..., no later than 2026-12-19 10:00:00 UTC",
+  "signers": [
+    {"index": 1, "status": "VALID", "detail": "...", "format": "CAdES detached, 1 signer(s)",
+     "digest": "...", "signer": "...", "math": "...", "chain": "...", "timestamp": "...",
+     "validity": "...", "ocsp": "...", "signing_time": "..."}
+  ]
+}
+```
+The keys are always in English; the texts follow `--lang`. A check that did not apply (for example the timestamp of a signature made with `--no-timestamp`) is `null`.
 
 ## Helper tools (`tools/`)
 
@@ -145,10 +162,10 @@ notary verify document.pdf.csig --content document.pdf --trust ACRaiz2.crt AC006
 ## Automated tests
 
 ```
-python -m unittest discover -s tests -t . -v
+python -m pytest -q
 ```
 
-The 143 tests cover the CAdES builder, the TSA client, the CLI, PKCS#11 detection, `PKCS11Signer`, the full verifier (chains, TSA token, expiry at TSA time / `--at`, OCSP with nonce and freshness, LTV evidence, multiple signatures, PAdES, robustness against corrupted files) and the `forger.py` generator, with no DNIe and no network needed.
+`python -m unittest discover -s tests -t .` works too. The tests cover the CAdES builder, the TSA client, the CLI, PKCS#11 detection, `PKCS11Signer`, the full verifier (chains, TSA token, expiry at TSA time / `--at`, OCSP with nonce and freshness, LTV evidence, multiple signatures, PAdES, robustness against corrupted files) the web interface and its security checks, `--json`, and the `forger.py` generator, with no DNIe and no network needed. CI runs them on Linux, Windows and macOS; see [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md).
 
 ## Checking a signature with OpenSSL (by hand)
 

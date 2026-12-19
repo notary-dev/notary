@@ -1,25 +1,24 @@
-"""Contador local de PIN incorrectos para no bloquear el DNIe.
+"""Local counter of wrong PINs to avoid locking the DNIe.
 
-El DNIe permite 3 PIN incorrectos seguidos antes de bloquearse. Con OpenSC no hay
-forma de preguntar a la tarjeta cuántos quedan: el driver del DNIe no soporta esa
-consulta (``SC_PIN_CMD_GET_INFO``) y la tarjeta solo informa tras un PIN erróneo,
-así que el flag ``CKF_USER_PIN_FINAL_TRY`` no es fiable. Este módulo lleva la
-cuenta por su lado: tras ``MAX_FAILED_BEFORE_REFUSAL`` fallos seguidos se niega a
-pedir otro PIN y deja a la tarjeta con un intento de margen.
+The DNIe allows 3 consecutive wrong PINs before locking. With OpenSC there is no
+way to ask the card how many are left: the DNIe driver does not support that
+query (``SC_PIN_CMD_GET_INFO``), and the card only reports after a wrong PIN,
+so the ``CKF_USER_PIN_FINAL_TRY`` flag is not reliable. This module keeps the
+count on its own: after ``MAX_FAILED_BEFORE_REFUSAL`` consecutive failures it refuses to
+ask for another PIN and leaves the card with one attempt to spare.
 
-Solo se guarda un contador por tarjeta (identificada por el hash de su número de
-serie), nunca el PIN. Limitación: solo cuenta los intentos hechos con ``notary``;
-los de otros programas no los ve. Un PIN correcto, o el comando ``pin-guard``,
-lo reinician.
+Only one counter is stored per card (identified by the hash of its serial
+number), never the PIN. Limitation: it only counts attempts made with ``notary``;
+attempts from other programs are not seen. A correct PIN, or the ``pin-guard`` command,
+resets it.
 """
 
 import hashlib
 import json
 import os
 import sys
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Dict, Optional
 
 import PyKCS11
 
@@ -31,7 +30,7 @@ CARD_MAX_TRIES = 3
 
 
 def default_state_file() -> Path:
-    """Fichero de estado: ``NOTARY_STATE_DIR`` si existe, o el directorio de datos del usuario."""
+    """State file: ``NOTARY_STATE_DIR`` if it exists, or the user's data directory."""
     override = os.environ.get("NOTARY_STATE_DIR")
     if override:
         base = Path(override)
@@ -43,17 +42,17 @@ def default_state_file() -> Path:
 
 
 def token_key(serial: str) -> str:
-    """Identificador de tarjeta: hash del número de serie, para no guardarlo en claro."""
+    """Card identifier: hash of the serial number, so it is not stored in clear."""
     return hashlib.sha256(serial.strip().encode("utf-8")).hexdigest()[:16]
 
 
 class PinGuard:
-    """Cuenta los PIN incorrectos por tarjeta y decide si se puede pedir otro."""
+    """Counts wrong PINs per card and decides whether another one may be requested."""
 
-    def __init__(self, path: Optional[Path] = None) -> None:
+    def __init__(self, path: Path | None = None) -> None:
         self._path = Path(path) if path else default_state_file()
 
-    def _load(self) -> Dict[str, dict]:
+    def _load(self) -> dict[str, dict]:
         if not self._path.exists():
             return {}
         try:
@@ -74,17 +73,17 @@ class PinGuard:
             )
         return data
 
-    def _save(self, data: Dict[str, dict]) -> None:
+    def _save(self, data: dict[str, dict]) -> None:
         self._path.parent.mkdir(parents=True, exist_ok=True)
         self._path.write_text(json.dumps(data, indent=2), encoding="utf-8")
 
     def failed_attempts(self, serial: str) -> int:
-        """PIN incorrectos registrados para esta tarjeta desde el último acierto."""
+        """Wrong PINs recorded for this card since the last success."""
         entry = self._load().get(token_key(serial), {})
         return int(entry.get("failed", 0))
 
     def check_allowed(self, serial: str) -> None:
-        """Lanza ``RuntimeError`` si pedir otro PIN pondría en riesgo el bloqueo."""
+        """Raises ``RuntimeError`` if asking for another PIN would risk the lock."""
         failed = self.failed_attempts(serial)
         if failed >= MAX_FAILED_BEFORE_REFUSAL:
             remaining = max(CARD_MAX_TRIES - failed, 0)
@@ -104,7 +103,7 @@ class PinGuard:
         data = self._load()
         data[token_key(serial)] = {
             "failed": max(int(failed), 0),
-            "updated": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            "updated": datetime.now(UTC).isoformat(timespec="seconds"),
         }
         self._save(data)
 
@@ -120,12 +119,12 @@ class PinGuard:
 
 def run_pin_guard(
     reset: bool = False,
-    set_failed: Optional[int] = None,
-    module: Optional[str] = None,
+    set_failed: int | None = None,
+    module: str | None = None,
 ) -> int:
-    """Muestra, fija (``--set N``) o reinicia (``--reset``) el contador de la tarjeta conectada.
+    """Shows, sets (``--set N``) or resets (``--reset``) the counter of the connected card.
 
-    Solo lee el número de serie del token: no abre sesión ni pide el PIN.
+    Only reads the token's serial number: it opens no session and asks for no PIN.
     """
     if reset and set_failed is not None:
         print(t("[!] --reset y --set son incompatibles."), file=sys.stderr)

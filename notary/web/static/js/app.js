@@ -92,7 +92,7 @@ function initTabs() {
 }
 
 /* ==========================================================================
-   Zonas de Soltar Archivos (Dropzones)
+   File drop zones (Dropzones)
    ========================================================================== */
 function initDropzones() {
   const dropzones = document.querySelectorAll(".dropzone");
@@ -112,7 +112,7 @@ function initDropzones() {
       }
     });
 
-    // Accesibilidad por teclado (Enter o Espacio abre selector)
+    // Keyboard accessibility (Enter or Space opens the picker)
     dz.addEventListener("keydown", (e) => {
       if (e.key === "Enter" || e.key === " ") {
         e.preventDefault();
@@ -229,7 +229,7 @@ function initSignerTabs() {
    Dynamic form options
    ========================================================================== */
 function initDynamicOptions() {
-  // Opciones de TSA personalizada
+  // Custom TSA options
   const tsRadios = document.querySelectorAll('input[name="timestamp_type"]');
   const customTsaGroup = document.getElementById("custom-tsa-group");
 
@@ -241,7 +241,7 @@ function initDynamicOptions() {
     });
   });
 
-  // Checkbox de LTV (muestra campo de cadena)
+  // LTV checkbox (shows the chain field)
   const ltvCheck = document.getElementById("sign-ltv");
   const chainGroup = document.getElementById("chain-files-group");
   if (ltvCheck && chainGroup) {
@@ -324,7 +324,7 @@ function initVerifyForm() {
   function renderVerificationResults(data) {
     const verdict = (data.verdict || "INVALID").toUpperCase();
 
-    // Actualizar Banner
+    // Update banner
     verdictBanner.className = `verdict-banner ${verdict.toLowerCase()}`;
     verdictBadge.textContent = verdict;
 
@@ -339,7 +339,7 @@ function initVerifyForm() {
       verdictDesc.textContent = data.verdict_message || "The signature fails the integrity or security checks.";
     }
 
-    // Renderizar firmantes
+    // Render signers
     signersList.innerHTML = "";
     if (data.signers && data.signers.length > 0) {
       data.signers.forEach((s) => {
@@ -583,7 +583,7 @@ async function loadDnieDiagnostics() {
       labelEl.textContent = "-";
     }
 
-    // Actualizar indicador visual de PIN Guard
+    // Update the PIN Guard visual indicator
     const failures = data.pin_guard ? data.pin_guard.failures : 0;
     const maxAllowed = data.pin_guard ? data.pin_guard.max_allowed : 2;
 
@@ -604,7 +604,7 @@ async function loadDnieDiagnostics() {
       }
     }
 
-    // Listar certificados
+    // List certificates
     certsContainer.innerHTML = "";
     if (data.certificates && data.certificates.length > 0) {
       data.certificates.forEach((c) => {
@@ -630,7 +630,7 @@ async function loadDnieDiagnostics() {
 }
 
 /* ==========================================================================
-   Utilidades y Toast
+   Utilities and Toast
    ========================================================================== */
 function setLoading(btn, isLoading, text) {
   const textEl = btn.querySelector(".btn-text");

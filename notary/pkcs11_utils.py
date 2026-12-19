@@ -1,23 +1,24 @@
 """PKCS#11 utility functions for detecting modules, slots, tokens, and flags."""
 
 import os
-from typing import List, Optional, Tuple
+
 import PyKCS11
-from notary.i18n import t
 from PyKCS11.LowLevel import (
-    CKF_TOKEN_INITIALIZED,
-    CKF_USER_PIN_INITIALIZED,
-    CKF_USER_PIN_LOCKED,
-    CKF_USER_PIN_FINAL_TRY,
     CKF_LOGIN_REQUIRED,
     CKF_PROTECTED_AUTHENTICATION_PATH,
+    CKF_TOKEN_INITIALIZED,
+    CKF_USER_PIN_FINAL_TRY,
+    CKF_USER_PIN_INITIALIZED,
+    CKF_USER_PIN_LOCKED,
 )
+
+from notary.i18n import t
 
 # Known default PKCS#11 library paths across operating systems
 DEFAULT_PKCS11_PATHS = [
     # Windows: OpenSC (Standard USB smart card reader)
     r"C:\Program Files\OpenSC Project\OpenSC\pkcs11\opensc-pkcs11.dll",
-    # Windows: Oficial DNIe FNMT/Policia (Physical USB smart card reader)
+    # Windows: official DNIe FNMT/Policia (physical USB smart card reader)
     r"C:\Windows\System32\UsrPkcs11.dll",
     r"C:\Program Files\DNIe\UsrPkcs11.dll",
     r"C:\Program Files (x86)\DNIe\UsrPkcs11.dll",
@@ -36,7 +37,7 @@ DEFAULT_PKCS11_PATHS = [
 ]
 
 
-def find_pkcs11_module(custom_path: Optional[str] = None) -> str:
+def find_pkcs11_module(custom_path: str | None = None) -> str:
     """Find a usable PKCS#11 module path, or return the provided custom path.
 
     If custom_path is provided, verifies that it exists.
@@ -60,8 +61,8 @@ def find_pkcs11_module(custom_path: Optional[str] = None) -> str:
             )
         )
 
-    # Si solo hay un módulo instalado en el sistema, devolverlo directamente para
-    # no cargar/descargar dos veces la DLL ni abrir/cerrar el pipe de DNIe Remote.
+    # If only one module is installed on the system, return it directly to
+    # avoid loading/unloading the DLL twice or opening/closing the DNIe Remote pipe.
     if len(existing_modules) == 1:
         return existing_modules[0]
 
@@ -85,7 +86,7 @@ def find_pkcs11_module(custom_path: Optional[str] = None) -> str:
     )
 
 
-def get_token_flags_description(flags: int) -> List[Tuple[str, bool]]:
+def get_token_flags_description(flags: int) -> list[tuple[str, bool]]:
     """Return a list of (flag_name, is_set) for relevant security and status flags."""
     flag_checks = [
         ("TOKEN_INITIALIZED", bool(flags & CKF_TOKEN_INITIALIZED)),

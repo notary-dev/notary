@@ -1,1 +1,1 @@
-"""Construcción y análisis de firmas CMS/CAdES."""
+"""Construction and parsing of CMS/CAdES signatures."""
