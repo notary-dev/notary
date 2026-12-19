@@ -3,14 +3,13 @@
 Ideas for after the first public release, roughly in priority order. Nothing here is promised. What is already done is in [CHANGELOG.md](CHANGELOG.md).
 
 ## 1. Release
-- Publish to PyPI as `notary-dnie` (`pip install notary-dnie`), tag `v0.1.0` and write the release notes. The package already builds (`python -m build`, `twine check`); it only needs the maintainers' go-ahead.
-- Make the web interface's test signer work from an installed package (today it needs the repository's `tools/`).
+- Publish to PyPI as `notary-dnie` (`pip install notary-dnie`), tag `v0.1.0` and write the release notes. The package builds and passes `twine check`; see "Releasing" in `CONTRIBUTING.md`.
 
 ## 2. Verifier hardening
-- Check revocation of intermediate certificates, and evaluate `pathLen` and `nameConstraints`.
-- Try every candidate issuer when several certificates share a subject.
-- PAdES: only accept signature dictionaries reachable from `/AcroForm`; accept legitimate incremental updates after the last signature (DSS, form filling) and compare the revisions between signatures.
-- Optional limits on the OCSP/AIA fetches (private addresses, redirects, response size).
+- Evaluate `nameConstraints` (today a chain that uses them is `INDETERMINATE`).
+- Revocation of intermediate CAs also for signatures with embedded (LTV) evidence.
+- PAdES: accept legitimate incremental updates after the last signature (DSS, form filling) by analysing allowed changes; support signatures in compressed object streams.
+- Pin the resolved address for OCSP requests (today it is checked just before connecting).
 
 ## 3. Features
 - **PAdES-LT / LTA:** write the `/DSS` dictionary with chain and OCSP, and archive timestamps; allow `--ltv` with PAdES.

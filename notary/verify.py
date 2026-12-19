@@ -197,6 +197,62 @@ def _verify_cert_signature(
         )
 
 
+def _pick_issuer(
+    current: asn1_x509.Certificate,
+    candidates: list[asn1_x509.Certificate],
+) -> asn1_x509.Certificate:
+    """Returns the first candidate that is a CA and really signed ``current``.
+
+    Several certificates can share a subject (key rollover, cross-signing), so a wrong one must
+    not hide the right one. If none fits, the error of the first candidate is raised.
+    """
+    first_error: VerificationInvalid | None = None
+    for candidate in candidates:
+        try:
+            if not _is_ca_certificate(candidate):
+                raise VerificationInvalid(
+                    t(
+                        "el emisor '{name}' no tiene BasicConstraints CA=TRUE",
+                        name=_cert_short_name(candidate),
+                    )
+                )
+            _verify_cert_signature(current, candidate)
+        except VerificationInvalid as error:
+            first_error = first_error or error
+            continue
+        return candidate
+    assert first_error is not None
+    raise first_error
+
+
+def _check_path_constraints(chain: list[asn1_x509.Certificate]) -> None:
+    """Enforces ``pathLenConstraint`` and refuses ``nameConstraints`` (not evaluated)."""
+    for position, cert in enumerate(chain):
+        if position == 0:
+            continue
+        if cert.name_constraints_value is not None:
+            raise VerificationIndeterminate(
+                t(
+                    "el certificado '{name}' usa nameConstraints, que notary no evalúa",
+                    name=_cert_short_name(cert),
+                )
+            )
+        basic = cert.basic_constraints_value
+        limit = basic["path_len_constraint"].native if basic is not None else None
+        if limit is None:
+            continue
+        # CAs between this one and the leaf (self-issued certificates do not count).
+        below = sum(1 for c in chain[1:position] if c.issuer != c.subject)
+        if below > limit:
+            raise VerificationInvalid(
+                t(
+                    "la cadena supera el pathLenConstraint ({limit}) de '{name}'",
+                    limit=limit,
+                    name=_cert_short_name(cert),
+                )
+            )
+
+
 def verify_certificate_chain(
     leaf: asn1_x509.Certificate,
     embedded_certs: list[asn1_x509.Certificate],
@@ -251,12 +307,7 @@ def verify_certificate_chain(
                 )
             )
 
-        issuer = candidates[0]
-        if not _is_ca_certificate(issuer):
-            raise VerificationInvalid(
-                t("el emisor '{name}' no tiene BasicConstraints CA=TRUE", name=_cert_short_name(issuer))
-            )
-        _verify_cert_signature(current, issuer)
+        issuer = _pick_issuer(current, candidates)
         chain.append(issuer)
         visited.add(issuer.dump())
 
@@ -280,15 +331,11 @@ def verify_certificate_chain(
         ]
         if not parent_candidates:
             break
-        parent = parent_candidates[0]
-        if not _is_ca_certificate(parent):
-            raise VerificationInvalid(
-                t("el emisor '{name}' no tiene BasicConstraints CA=TRUE", name=_cert_short_name(parent))
-            )
-        _verify_cert_signature(anchor, parent)
+        parent = _pick_issuer(anchor, parent_candidates)
         chain.append(parent)
         visited.add(parent.dump())
 
+    _check_path_constraints(chain)
     return chain
 
 
@@ -1024,6 +1071,15 @@ def _verify_pdf(
         )
         if legacy:
             label += t(" [adbe.pkcs7: sin signingCertificate, no se comprueba ese vínculo]")
+        if len(signatures) > 1 and signature.range_end < len(pdf_bytes):
+            _say(
+                t(
+                    "      Cobertura ................... la firma {index} cubre solo los primeros "
+                    "{size} bytes: hay revisiones posteriores",
+                    index=index + 1,
+                    size=signature.range_end,
+                )
+            )
         codes.append(
             _verify_signer(
                 signature.cms,
@@ -1040,6 +1096,33 @@ def _verify_pdf(
     if len(codes) == 1:
         return codes[0]
     return _print_final_verdict(codes, t("firmas PDF"))
+
+
+def _check_intermediates_revocation(chain: list[asn1_x509.Certificate], eval_time: datetime) -> None:
+    """OCSP for the intermediate CAs of ``chain`` (leaf first, trust anchor last).
+
+    Only done online: a signature with embedded (LTV) evidence carries OCSP for the signer only.
+    """
+    for position in range(1, len(chain) - 1):
+        cert, issuer = chain[position], chain[position + 1]
+        try:
+            result = check_ocsp_revocation(cert, issuer, eval_time=eval_time)
+        except OcspInvalid as error:
+            raise VerificationInvalid(
+                t("revocación de '{name}': {error}", name=_cert_short_name(cert), error=error)
+            ) from error
+        except OcspIndeterminate as error:
+            raise VerificationIndeterminate(
+                t("revocación de '{name}': {error}", name=_cert_short_name(cert), error=error)
+            ) from error
+        if result is not None:
+            _say(
+                t(
+                    "      Revocación de la CA ......... {name}: {status}",
+                    name=_cert_short_name(cert),
+                    status=result[0],
+                )
+            )
 
 
 def _verify_signer(
@@ -1162,6 +1245,7 @@ def _verify_signer(
                 raise VerificationInvalid(str(error)) from error
             except OcspIndeterminate as error:
                 raise VerificationIndeterminate(str(error)) from error
+            _check_intermediates_revocation(signer_chain, eval_time)
 
         if embedded_status is not None:
             _say(

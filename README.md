@@ -144,6 +144,9 @@ With `--json` nothing but a JSON document is printed, for scripts and CI. The ex
 ```
 The keys are always in English; the texts follow `--lang`. A check that did not apply (for example the timestamp of a signature made with `--no-timestamp`) is `null`.
 
+### Network limits
+Revocation checks follow the OCSP URL written in the certificate. As that file may be hostile, `verify` only uses `http(s)`, does not follow redirects, caps the response at 1 MiB and refuses private, loopback and link-local addresses. For an OCSP responder on a private network, set `NOTARY_ALLOW_PRIVATE_URLS=1`.
+
 ## Helper tools (`tools/`)
 
 - **Generate a test CA and certificates (including a short-lived certificate):**

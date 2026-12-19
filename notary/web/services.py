@@ -36,9 +36,12 @@ def safe_name(name: str | None, fallback: str) -> str:
 
 
 def ensure_test_certs() -> tuple[Path, Path, Path]:
-    """Ensures the test certificates exist in tools/test_certs."""
+    """Ensures the test certificates exist: in ``tools/test_certs`` of a checkout, else in ``~/.notary``."""
     root_dir = Path(__file__).resolve().parent.parent.parent
-    certs_dir = root_dir / "tools" / "test_certs"
+    if (root_dir / "tools").is_dir():
+        certs_dir = root_dir / "tools" / "test_certs"
+    else:  # installed as a package
+        certs_dir = Path.home() / ".notary" / "test_certs"
     signer_key = certs_dir / "signer.key"
     signer_crt = certs_dir / "signer.crt"
     ca_crt = certs_dir / "test_ca.crt"
@@ -55,7 +58,7 @@ def ensure_test_certs() -> tuple[Path, Path, Path]:
 
     if stale or not (signer_key.exists() and signer_crt.exists() and ca_crt.exists()):
         certs_dir.mkdir(parents=True, exist_ok=True)
-        from tools import generate_test_ca
+        from notary import testca as generate_test_ca
 
         now = generate_test_ca.datetime.now(UTC)
         ca_key = generate_test_ca.generate_private_key()

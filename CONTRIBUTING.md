@@ -28,6 +28,14 @@ The tests need neither a DNIe nor network access. If you change behaviour, add a
 - The verifier must fail closed: anything unexpected is `INVALID` or `INDETERMINATE`, never `VALID`.
 - Commit messages: a short summary line in the imperative, with the reason in the body if it is not obvious.
 
+## Releasing
+
+For the maintainers. A release is a tag plus a PyPI upload, and a PyPI version can never be replaced, so check twice.
+
+1. Update `CHANGELOG.md` and `version` in `pyproject.toml`; CI must be green on `main`.
+2. `python -m build` and `twine check dist/*`; try the wheel in a clean virtual environment.
+3. Tag `vX.Y.Z` and create the GitHub release from it. Publishing the release runs `.github/workflows/publish.yml`, which uploads to PyPI with Trusted Publishing (no token stored): PyPI → *Publishing* must list this repository, workflow `publish.yml` and environment `pypi`.
+
 ## Reporting problems
 
 Bugs and ideas: GitHub issues. Security problems: see [SECURITY.md](SECURITY.md).

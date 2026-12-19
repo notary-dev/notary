@@ -14,7 +14,8 @@ Please do not open a public issue. Use GitHub's private reporting instead: **Sec
 
 ## Known limitations (not vulnerabilities)
 
-- Revocation of intermediate certificates is not checked (OCSP is queried for the signer only), and `nameConstraints` and `pathLen` are not evaluated.
-- OCSP and AIA URLs come from the certificates being verified, so verifying a hostile file makes the tool contact those addresses.
+- Revocation of intermediate CAs is checked online only; a signature with embedded (LTV) evidence carries OCSP for the signer only. `pathLenConstraint` is enforced; a chain with `nameConstraints` is reported as `INDETERMINATE` because they are not evaluated.
+- OCSP URLs come from the certificates being verified, so verifying a hostile file makes the tool contact them. Only `http(s)` is allowed, redirects are not followed, responses are capped at 1 MiB and private, loopback and link-local addresses are refused (set `NOTARY_ALLOW_PRIVATE_URLS=1` for a responder on a private network). The address is checked before the request, not pinned for it, so a DNS-rebinding responder is not fully excluded.
 - `notary web` is meant for the local machine: it listens on `127.0.0.1` by default, only answers to loopback host names, and every request that changes something needs a per-run token. If you bind it to another address with `--host`, put your own authentication in front of it.
-- PAdES verification parses the PDF with a minimal reader and rejects files it does not understand (for example, incremental updates after the last signature).
+- PAdES: only signatures reachable from `/AcroForm` count; text that merely looks like a `/ByteRange` is ignored. Any change after the last signature, even a legitimate one (form filling, DSS), makes the file `INVALID`: allowed-changes analysis (DocMDP) is not implemented, so the tool fails closed. When a PDF has several signatures, an earlier one that covers only the first revision is flagged.
+- Signatures inside compressed object streams are not supported and are rejected.

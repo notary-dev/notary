@@ -265,6 +265,34 @@ def sign_pdf(
     return bytes(output)
 
 
+def _reachable_byte_ranges(pdf: bytes) -> set[tuple[int, int, int, int]]:
+    """``/ByteRange`` values of the signatures a PDF reader would find: those of signature
+    fields reachable from ``/AcroForm`` whose ``/V`` is a signature dictionary."""
+    try:
+        reader = PdfReader(io.BytesIO(pdf))
+        acroform = reader.root_object.get("/AcroForm")
+        pending = list(acroform.get_object().get("/Fields", [])) if acroform is not None else []
+        seen: set[int] = set()
+        found: set[tuple[int, int, int, int]] = set()
+        while pending:
+            ref = pending.pop()
+            if isinstance(ref, IndirectObject):
+                if ref.idnum in seen:
+                    continue
+                seen.add(ref.idnum)
+            field = ref.get_object()
+            pending.extend(field.get("/Kids", []))
+            value = field.get("/V")
+            value = value.get_object() if value is not None else None
+            if isinstance(value, DictionaryObject) and "/ByteRange" in value:
+                numbers = tuple(int(n) for n in value["/ByteRange"])  # type: ignore[attr-defined]
+                if len(numbers) == 4:
+                    found.add(numbers)
+        return found
+    except (PyPdfError, KeyError, IndexError, AttributeError, TypeError, ValueError) as error:
+        raise ValueError(t("PDF no válido o no soportado ({error})", error=error)) from error
+
+
 def extract_pdf_signatures(pdf: bytes) -> list[PdfSignature]:
     """Locates a PDF's signatures and returns their CMS and the bytes they cover.
 
@@ -273,8 +301,15 @@ def extract_pdf_signatures(pdf: bytes) -> list[PdfSignature]:
     or if uncovered content remains after the last signature.
     """
     signatures: list[PdfSignature] = []
+    reachable = _reachable_byte_ranges(pdf)
+    textual: set[tuple[int, int, int, int]] = set()
     for match in _BYTE_RANGE.finditer(pdf):
         first, gap_start, gap_end, tail = (int(group) for group in match.groups())
+        if (first, gap_start, gap_end, tail) not in reachable:
+            # Text that looks like a /ByteRange but belongs to no signature field (inside a
+            # stream, a comment, an orphan object): a PDF reader does not see a signature here.
+            continue
+        textual.add((first, gap_start, gap_end, tail))
         if first != 0 or gap_start >= gap_end or gap_end + tail > len(pdf):
             raise ValueError(t("/ByteRange de la firma fuera de los límites del archivo"))
         gap = pdf[gap_start:gap_end]
@@ -308,6 +343,8 @@ def extract_pdf_signatures(pdf: bytes) -> list[PdfSignature]:
             )
         )
 
+    if reachable - textual:
+        raise ValueError(t("hay firmas en objetos comprimidos, que no están soportadas"))
     if not signatures:
         raise ValueError(t("el PDF no contiene ninguna firma"))
 

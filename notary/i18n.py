@@ -718,4 +718,16 @@ CATALOGUE = {
         'the signer certificate does not allow signing (KeyUsage: {usage})',
     'Imprime el resultado como JSON (el código de salida no cambia).':
         'Print the result as JSON (the exit code does not change).',
+    "el certificado '{name}' usa nameConstraints, que notary no evalúa":
+        "the certificate '{name}' uses nameConstraints, which notary does not evaluate",
+    "la cadena supera el pathLenConstraint ({limit}) de '{name}'":
+        "the chain exceeds the pathLenConstraint ({limit}) of '{name}'",
+    "revocación de '{name}': {error}":
+        "revocation of '{name}': {error}",
+    '      Revocación de la CA ......... {name}: {status}':
+        '      CA revocation ............... {name}: {status}',
+    'hay firmas en objetos comprimidos, que no están soportadas':
+        'there are signatures inside compressed objects, which are not supported',
+    '      Cobertura ................... la firma {index} cubre solo los primeros {size} bytes: hay revisiones posteriores':
+        '      Coverage .................... signature {index} covers only the first {size} bytes: later revisions exist',
 }

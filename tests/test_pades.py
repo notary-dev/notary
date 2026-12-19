@@ -129,6 +129,26 @@ class PadesTests(unittest.TestCase):
         self.assertIn("=== Firma PDF 2 de 2 ===", stdout)
         self.assertIn("VEREDICTO FINAL: VALID (2 firmas PDF", stdout)
 
+    def test_text_that_looks_like_a_byte_range_is_not_a_signature(self):
+        """A /ByteRange written in a comment must not break (or fake) the real signature."""
+        decoy = _plain_pdf() + b"\n% /ByteRange [0 1 2 3]\n"
+        code, stdout = self._verify(self._sign(decoy), "decoy.pdf")
+        self.assertEqual(code, 0, msg=stdout)
+        self.assertEqual(len(extract_pdf_signatures(self._sign(decoy))), 1)
+
+    def test_a_signature_that_is_not_in_the_acroform_is_not_a_signature(self):
+        """A signed-looking dictionary no field points to is ignored by readers, and by us."""
+        signed = self._sign(_plain_pdf())
+        orphan = signed.replace(b"/AcroForm", b"/AcroFormX")
+        with self.assertRaises(ValueError):
+            extract_pdf_signatures(orphan)
+
+    def test_an_earlier_signature_reports_that_later_revisions_exist(self):
+        second = self._sign(self._sign(_plain_pdf()), signer=self.other_signer)
+        _, stdout = self._verify(second, "coverage.pdf")
+        self.assertIn("Cobertura", stdout)
+        self.assertEqual(stdout.count("Cobertura"), 1)
+
     def test_modifying_signed_content_is_invalid(self):
         signed = bytearray(self._sign(_plain_pdf()))
         position = signed.index(b"/MediaBox") + 12

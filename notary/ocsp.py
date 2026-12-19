@@ -15,6 +15,7 @@ from cryptography.x509 import ocsp
 from cryptography.x509.oid import ExtendedKeyUsageOID
 
 from notary.i18n import t
+from notary.netguard import guarded_post
 
 _OCSP_REQUEST_TYPE = "application/ocsp-request"
 _OCSP_RESPONSE_TYPE = "application/ocsp-response"
@@ -262,7 +263,7 @@ def _query_ocsp(
 ) -> tuple[str, str, bytes] | None:
     """Queries the AIA responders and returns (status, url, DER response) or None."""
     if post is None:
-        post = requests.post
+        post = guarded_post
     urls = extract_ocsp_urls(signer_cert)
     if not urls:
         return None
