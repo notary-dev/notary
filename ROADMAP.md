@@ -3,7 +3,7 @@
 Ideas for after the first public release, roughly in priority order. Nothing here is promised. What is already done is in [CHANGELOG.md](CHANGELOG.md).
 
 ## 1. Release
-- Publish to PyPI as `notary-dnie` (`pip install notary-dnie`), tag `v0.1.0` and write the release notes. The package builds and passes `twine check`; see "Releasing" in `CONTRIBUTING.md`.
+- Publish `0.1.0` to PyPI as `notary-dnie` (`pip install notary-dnie`). The tag and the GitHub release exist; what is missing is registering the trusted publisher on PyPI (project `notary-dnie`, repository `notary-dev/notary`, workflow `publish.yml`, environment `pypi`) and re-running the failed `Publish to PyPI` workflow. See "Releasing" in `CONTRIBUTING.md`.
 
 ## 2. Verifier hardening
 - Evaluate `nameConstraints` (today a chain that uses them is `INDETERMINATE`).

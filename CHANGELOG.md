@@ -4,6 +4,8 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versio
 
 ## [0.1.0] - 2026-12-19
 
+Tagged and released on GitHub; not yet on PyPI.
+
 First public version: CAdES-T/LT signing with the DNIe or a software key, RFC 3161 timestamps, PAdES, parallel co-signatures and step-by-step verification with X.509 chain, TSA and OCSP checks.
 
 ### Added
