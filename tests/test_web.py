@@ -1,6 +1,7 @@
 """Pruebas automáticas de la interfaz web de Notary (rutas Flask, API de firma y verificación)."""
 
 import io
+import re
 import unittest
 from pathlib import Path
 
@@ -15,6 +16,10 @@ class WebInterfaceTests(unittest.TestCase):
         cls.app = create_app()
         cls.app.config["TESTING"] = True
         cls.client = cls.app.test_client()
+        page = cls.client.get("/").data.decode("utf-8")
+        cls.token = re.search(r'name="notary-token" content="([^"]+)"', page).group(1)
+        # Every POST must carry the session token, as app.js does.
+        cls.client.environ_base["HTTP_X_NOTARY_TOKEN"] = cls.token
 
     def test_index_page_loads(self):
         """La página principal carga con código 200 y contiene la interfaz Notary."""
@@ -211,6 +216,77 @@ class WebInterfaceTests(unittest.TestCase):
         res = self.client.get("/api/download/test-ca")
         self.assertEqual(res.status_code, 200)
         self.assertIn(b"BEGIN CERTIFICATE", res.data)
+
+
+class WebSecurityTests(unittest.TestCase):
+    """The local API must not be usable by other websites or with hostile file names."""
+
+    @classmethod
+    def setUpClass(cls):
+        ensure_test_certs()
+        cls.app = create_app()
+        cls.app.config["TESTING"] = True
+        cls.client = cls.app.test_client()
+        page = cls.client.get("/").data.decode("utf-8")
+        cls.token = re.search(r'name="notary-token" content="([^"]+)"', page).group(1)
+
+    def _sign(self, headers=None, name="a.txt", **extra):
+        return self.client.post(
+            "/api/sign",
+            data={
+                "document_file": (io.BytesIO(b"x"), name),
+                "signer_type": "test",
+                "timestamp_type": "none",
+                **extra,
+            },
+            content_type="multipart/form-data",
+            headers=headers,
+        )
+
+    def test_post_without_token_is_refused(self):
+        self.assertEqual(self._sign().status_code, 403)
+        self.assertEqual(self._sign(headers={"X-Notary-Token": "wrong"}).status_code, 403)
+        pin = self.client.post("/api/pin-guard", json={"action": "reset"})
+        self.assertEqual(pin.status_code, 403)
+
+    def test_post_with_token_is_accepted(self):
+        self.assertEqual(self._sign(headers={"X-Notary-Token": self.token}).status_code, 200)
+
+    def test_foreign_host_header_is_refused(self):
+        """DNS rebinding: the browser sends the attacker's host name."""
+        res = self.client.get("/", headers={"Host": "evil.example:5000"})
+        self.assertEqual(res.status_code, 403)
+        self.assertEqual(self.client.get("/", headers={"Host": "127.0.0.1:5000"}).status_code, 200)
+        self.assertEqual(self.client.get("/", headers={"Host": "[::1]:5000"}).status_code, 200)
+
+    def test_hostile_file_names_stay_inside_the_work_folder(self):
+        headers = {"X-Notary-Token": self.token}
+        for name in ("..\\..\\evil.txt", "../../evil.txt", "C:\\evil.txt", "/etc/evil.txt"):
+            res = self._sign(headers=headers, name=name)
+            self.assertEqual(res.status_code, 200, name)
+            self.assertNotIn("..", res.get_json()["filename"])
+            self.assertNotIn("/", res.get_json()["filename"])
+            self.assertNotIn("\\", res.get_json()["filename"])
+
+    def test_download_name_cannot_inject_headers(self):
+        headers = {"X-Notary-Token": self.token}
+        token = self._sign(headers=headers, name='a"\r\nX-Evil: 1.txt').get_json()["download_token"]
+        res = self.client.get(f"/api/download/{token}")
+        self.assertNotIn("X-Evil", res.headers)
+        self.assertNotIn("\n", res.headers["Content-Disposition"])
+
+    def test_private_tsa_urls_are_refused(self):
+        headers = {"X-Notary-Token": self.token}
+        for url in ("http://127.0.0.1:9/", "http://192.168.1.1/", "file:///etc/passwd", "http://169.254.169.254/"):
+            res = self._sign(headers=headers, timestamp_type="custom", custom_tsa=url)
+            self.assertEqual(res.status_code, 400, url)
+
+    def test_pin_guard_value_is_bounded(self):
+        headers = {"X-Notary-Token": self.token}
+        for value in (-1, 99, "x", True, 1.5):
+            res = self.client.post("/api/pin-guard", json={"action": "set", "value": value}, headers=headers)
+            self.assertEqual(res.status_code, 200)
+            self.assertFalse(res.get_json()["success"], value)
 
 
 class VerificationOutputParsingTests(unittest.TestCase):

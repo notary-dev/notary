@@ -700,4 +700,20 @@ CATALOGUE = {
         'Error inspecting slot: {error}',
     'Error leyendo certificados: {error}':
         'Error reading certificates: {error}',
+    'Host no permitido.':
+        'Host not allowed.',
+    'Falta el token de sesión o no es válido.':
+        'The session token is missing or invalid.',
+    'La URL de la TSA debe ser http(s).':
+        'The TSA URL must be http(s).',
+    'No se puede resolver la TSA {url}.':
+        'The TSA {url} cannot be resolved.',
+    'La TSA {url} apunta a una dirección no pública.':
+        'The TSA {url} points to a non-public address.',
+    '--set debe estar entre 0 y {maximum}.':
+        '--set must be between 0 and {maximum}.',
+    'el certificado del firmante es de una CA, no de un usuario final':
+        'the signer certificate belongs to a CA, not to an end user',
+    'el certificado del firmante no permite firmar (KeyUsage: {usage})':
+        'the signer certificate does not allow signing (KeyUsage: {usage})',
 }

@@ -156,6 +156,17 @@ def _is_ca_certificate(cert: asn1_x509.Certificate) -> bool:
     return True
 
 
+def _check_signer_usage(cert: asn1_x509.Certificate) -> None:
+    """Rejects a signer certificate that is a CA or whose KeyUsage excludes signing."""
+    if _is_ca_certificate(cert):
+        raise VerificationInvalid(t("el certificado del firmante es de una CA, no de un usuario final"))
+    usage = cert.key_usage_value
+    if usage is not None and not {"digital_signature", "non_repudiation"} & set(usage.native):
+        raise VerificationInvalid(
+            t("el certificado del firmante no permite firmar (KeyUsage: {usage})", usage=", ".join(sorted(usage.native)))
+        )
+
+
 def _verify_cert_signature(
     child: asn1_x509.Certificate,
     issuer: asn1_x509.Certificate,
@@ -587,6 +598,7 @@ def verify_cms_core(
         raise VerificationInvalid(
             t("el certificado del firmante no se encuentra dentro del archivo .csig")
         )
+    _check_signer_usage(signer_cert)
     _verify_signing_certificate_attr(attrs, signer_cert, require_attribute=require_signing_cert)
 
     signing_time: Optional[datetime] = None

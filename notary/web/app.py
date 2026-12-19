@@ -1,16 +1,18 @@
 """Servidor web Flask para Notary."""
 
-import os
+import io
+import ipaddress
+import socket
 import secrets
 import threading
 import time
 import webbrowser
 from pathlib import Path
-from typing import Dict, Tuple
+from typing import Dict, Optional, Set, Tuple
+from urllib.parse import urlsplit
 
 from flask import (
     Flask,
-    Response,
     abort,
     jsonify,
     render_template,
@@ -52,8 +54,48 @@ def store_download(filename: str, data: bytes, mime_type: str) -> str:
     return token
 
 
-def create_app() -> Flask:
-    """Crea y configura la aplicación Flask de Notary."""
+LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
+TOKEN_HEADER = "X-Notary-Token"
+_WILDCARD_HOSTS = frozenset({"0.0.0.0", "::", ""})
+
+
+def _host_name(host_header: str) -> str:
+    """Host part of a ``Host`` header, without port or IPv6 brackets."""
+    try:
+        return (urlsplit("//" + host_header).hostname or "").lower()
+    except ValueError:
+        return ""
+
+
+def _tsa_url_problem(url: str) -> Optional[str]:
+    """Why ``url`` may not be used as a TSA from the web UI, or ``None`` if it is fine.
+
+    The web UI only talks to public http(s) servers, so it cannot be used to probe the local
+    network (the CLI has no such restriction: the user runs it on their own behalf).
+    """
+    parts = urlsplit(url)
+    if parts.scheme not in ("http", "https") or not parts.hostname:
+        return t("La URL de la TSA debe ser http(s).")
+    try:
+        addresses = {info[4][0] for info in socket.getaddrinfo(parts.hostname, parts.port or 80)}
+    except (OSError, UnicodeError):
+        return t("No se puede resolver la TSA {url}.", url=url)
+    for address in addresses:
+        ip = ipaddress.ip_address(address.split("%")[0])
+        if not ip.is_global:
+            return t("La TSA {url} apunta a una dirección no pública.", url=url)
+    return None
+
+
+def create_app(allowed_hosts: Optional[Set[str]] = None) -> Flask:
+    """Crea y configura la aplicación Flask de Notary.
+
+    ``allowed_hosts`` are the ``Host`` names the server answers to (default: loopback only), which
+    stops DNS rebinding. State-changing requests also need the per-process token that only the
+    page served by this app knows, so other websites cannot drive the API from the user's browser.
+    """
+    hosts = set(LOOPBACK_HOSTS if allowed_hosts is None else allowed_hosts)
+    session_token = secrets.token_urlsafe(32)
     base_dir = Path(__file__).resolve().parent
     template_dir = base_dir / "templates"
     static_dir = base_dir / "static"
@@ -65,9 +107,30 @@ def create_app() -> Flask:
     )
     app.config["MAX_CONTENT_LENGTH"] = 64 * 1024 * 1024  # 64 MB máximo
 
+    @app.before_request
+    def guard_request():
+        if "*" not in hosts and _host_name(request.host) not in hosts:
+            abort(403, description=t("Host no permitido."))
+        if request.method == "POST":
+            supplied = request.headers.get(TOKEN_HEADER, "")
+            if not secrets.compare_digest(supplied, session_token):
+                abort(403, description=t("Falta el token de sesión o no es válido."))
+
+    @app.after_request
+    def security_headers(response):
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        response.headers.setdefault("X-Frame-Options", "DENY")
+        response.headers.setdefault("Referrer-Policy", "no-referrer")
+        response.headers.setdefault("Cache-Control", "no-store")
+        return response
+
+    @app.errorhandler(403)
+    def forbidden(error):
+        return jsonify({"error": error.description}), 403
+
     @app.route("/")
     def index():
-        return render_template("index.html")
+        return render_template("index.html", session_token=session_token)
 
     @app.route("/api/verify", methods=["POST"])
     def api_verify():
@@ -152,6 +215,10 @@ def create_app() -> Flask:
         tsa_urls = None
         if ts_type == "custom":
             custom_urls = request.form.get("custom_tsa", "").split()
+            for custom_url in custom_urls:
+                problem = _tsa_url_problem(custom_url)
+                if problem:
+                    return jsonify({"error": problem}), 400
             if custom_urls:
                 tsa_urls = custom_urls
 
@@ -230,6 +297,10 @@ def create_app() -> Flask:
         tsa_urls = None
         if ts_type == "custom":
             custom_urls = request.form.get("custom_tsa", "").split()
+            for custom_url in custom_urls:
+                problem = _tsa_url_problem(custom_url)
+                if problem:
+                    return jsonify({"error": problem}), 400
             if custom_urls:
                 tsa_urls = custom_urls
 
@@ -282,13 +353,11 @@ def create_app() -> Flask:
             abort(404, description=t("El enlace de descarga no existe o ha caducado."))
 
         filename, data, mime_type, _ = item
-        return Response(
-            data,
+        return send_file(
+            io.BytesIO(data),
             mimetype=mime_type,
-            headers={
-                "Content-Disposition": f'attachment; filename="{filename}"',
-                "Content-Length": str(len(data)),
-            },
+            as_attachment=True,
+            download_name=filename,
         )
 
     @app.route("/api/download/test-ca")
@@ -320,7 +389,11 @@ def create_app() -> Flask:
 
 def run_web(host: str = "127.0.0.1", port: int = 5000, open_browser: bool = True) -> int:
     """Inicia el servidor web interactivo de Notary."""
-    app = create_app()
+    if host in _WILDCARD_HOSTS:
+        allowed: Set[str] = {"*"}
+    else:
+        allowed = set(LOOPBACK_HOSTS) | {host.lower()}
+    app = create_app(allowed)
     url = f"http://{host}:{port}"
     print("=" * 70)
     print(t(" NOTARY WEB — Interfaz gráfica iniciada en {url}", url=url))

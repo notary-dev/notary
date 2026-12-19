@@ -2,6 +2,13 @@
  * Notary — Interactive, accessible and lightweight client logic.
  */
 
+/** fetch() that sends the session token the server put in the page (needed for every POST). */
+function apiFetch(url, options = {}) {
+  const meta = document.querySelector('meta[name="notary-token"]');
+  const headers = { ...(options.headers || {}), "X-Notary-Token": meta ? meta.content : "" };
+  return fetch(url, { ...options, headers });
+}
+
 document.addEventListener("DOMContentLoaded", () => {
   initTheme();
   initTabs();
@@ -295,7 +302,7 @@ function initVerifyForm() {
     const formData = new FormData(form);
 
     try {
-      const res = await fetch("/api/verify", {
+      const res = await apiFetch("/api/verify", {
         method: "POST",
         body: formData,
       });
@@ -407,7 +414,7 @@ function initSignForm() {
     const formData = new FormData(form);
 
     try {
-      const res = await fetch("/api/sign", {
+      const res = await apiFetch("/api/sign", {
         method: "POST",
         body: formData,
       });
@@ -456,7 +463,7 @@ function initCosignForm() {
     const formData = new FormData(form);
 
     try {
-      const res = await fetch("/api/cosign", {
+      const res = await apiFetch("/api/cosign", {
         method: "POST",
         body: formData,
       });
@@ -498,7 +505,7 @@ function initDnieDiagnostics() {
   if (resetPinBtn) {
     resetPinBtn.addEventListener("click", async () => {
       try {
-        const res = await fetch("/api/pin-guard", {
+        const res = await apiFetch("/api/pin-guard", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ action: "reset" }),
@@ -523,7 +530,7 @@ function initDnieDiagnostics() {
       }
 
       try {
-        const res = await fetch("/api/pin-guard", {
+        const res = await apiFetch("/api/pin-guard", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ action: "set", value: num }),
@@ -554,7 +561,7 @@ async function loadDnieDiagnostics() {
   statusDesc.textContent = "Talking to the PKCS#11 subsystem";
 
   try {
-    const res = await fetch("/api/dnie/info");
+    const res = await apiFetch("/api/dnie/info");
     const data = await res.json();
 
     moduleEl.textContent = data.module_path || "Not detected";

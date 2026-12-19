@@ -12,6 +12,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import PyKCS11
 from asn1crypto import x509 as asn1_x509
+from werkzeug.utils import secure_filename
 
 from notary.i18n import t
 from notary.info import (
@@ -31,6 +32,12 @@ from notary.pin_guard import (
 from notary.pkcs11_utils import find_pkcs11_module, get_token_flags_description
 from notary.sign import run_sign
 from notary.verify import run_verify
+
+
+def safe_name(name: Optional[str], fallback: str) -> str:
+    """Return a harmless file name for something a client uploaded (no directories, no ``..``)."""
+    cleaned = secure_filename(Path((name or "").replace("\\", "/")).name)
+    return cleaned or fallback
 
 
 def ensure_test_certs() -> Tuple[Path, Path, Path]:
@@ -170,19 +177,18 @@ def verify_service(
     """Verifica un archivo de firma .csig o PDF firmado."""
     with tempfile.TemporaryDirectory(prefix="notary-web-verify-") as tmpdir:
         tmppath = Path(tmpdir)
-        proof_path = tmppath / proof_filename
+        proof_path = tmppath / ("proof_" + safe_name(proof_filename, "proof.csig"))
         proof_path.write_bytes(proof_bytes)
 
         content_path: Optional[Path] = None
         if content_bytes is not None:
-            c_name = content_filename or "original_content"
-            content_path = tmppath / c_name
+            content_path = tmppath / ("content_" + safe_name(content_filename, "original_content"))
             content_path.write_bytes(content_bytes)
 
         trust_paths: List[str] = []
         if trust_files:
-            for t_name, t_bytes in trust_files:
-                t_path = tmppath / t_name
+            for number, (t_name, t_bytes) in enumerate(trust_files):
+                t_path = tmppath / f"trust{number}_{safe_name(t_name, 'anchor.crt')}"
                 t_path.write_bytes(t_bytes)
                 trust_paths.append(str(t_path))
 
@@ -225,7 +231,9 @@ def sign_service(
     """Firma un documento y devuelve el archivo resultante y el registro."""
     with tempfile.TemporaryDirectory(prefix="notary-web-sign-") as tmpdir:
         tmppath = Path(tmpdir)
-        file_path = tmppath / filename
+        filename = safe_name(filename, "document")
+        (tmppath / "doc").mkdir()  # apart from keys and chains, which share the folder above
+        file_path = tmppath / "doc" / filename
         file_path.write_bytes(file_bytes)
 
         key_path_str: Optional[str] = None
@@ -247,8 +255,8 @@ def sign_service(
             cert_path_str = str(cp)
 
         if chain_files:
-            for c_name, c_bytes in chain_files:
-                cp = tmppath / f"chain_{c_name}"
+            for number, (c_name, c_bytes) in enumerate(chain_files):
+                cp = tmppath / f"chain{number}_{safe_name(c_name, 'cert.crt')}"
                 cp.write_bytes(c_bytes)
                 chain_paths.append(str(cp))
 
@@ -329,10 +337,14 @@ def cosign_service(
     """Añade una co-firma a una prueba existente."""
     with tempfile.TemporaryDirectory(prefix="notary-web-cosign-") as tmpdir:
         tmppath = Path(tmpdir)
-        proof_path = tmppath / proof_filename
+        proof_filename = safe_name(proof_filename, "proof.csig")
+        (tmppath / "proof").mkdir()
+        proof_path = tmppath / "proof" / proof_filename
         proof_path.write_bytes(proof_bytes)
 
-        file_path = tmppath / filename
+        filename = safe_name(filename, "document")
+        (tmppath / "doc").mkdir()
+        file_path = tmppath / "doc" / filename
         file_path.write_bytes(file_bytes)
 
         key_path_str: Optional[str] = None
@@ -354,8 +366,8 @@ def cosign_service(
             cert_path_str = str(cp)
 
         if chain_files:
-            for c_name, c_bytes in chain_files:
-                cp = tmppath / f"chain_{c_name}"
+            for number, (c_name, c_bytes) in enumerate(chain_files):
+                cp = tmppath / f"chain{number}_{safe_name(c_name, 'cert.crt')}"
                 cp.write_bytes(c_bytes)
                 chain_paths.append(str(cp))
 
@@ -567,6 +579,11 @@ def pin_guard_service(action: str, value: Optional[int] = None) -> Dict[str, Any
             "failures": 0,
         }
     elif action == "set" and value is not None:
+        if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= CARD_MAX_TRIES:
+            return {
+                "success": False,
+                "error": t("--set debe estar entre 0 y {maximum}.", maximum=CARD_MAX_TRIES),
+            }
         if token_k:
             guard.set_failures(token_k, value)
         return {
