@@ -3,7 +3,6 @@
 import contextlib
 import io
 import os
-import re
 import shutil
 import sys
 import tempfile
@@ -31,7 +30,7 @@ from notary.pin_guard import (
 )
 from notary.pkcs11_utils import find_pkcs11_module, get_token_flags_description
 from notary.sign import run_sign
-from notary.verify import run_verify
+from notary.verify import verify_with_report
 
 
 def safe_name(name: Optional[str], fallback: str) -> str:
@@ -82,86 +81,20 @@ def ensure_test_certs() -> Tuple[Path, Path, Path]:
     return signer_key, signer_crt, ca_crt
 
 
-# La salida de ``verify`` puede estar en inglés o en español (``notary.i18n``): se reconoce
-# por su estructura (número de paso, palabra de veredicto) y no por los textos traducidos.
-_VERDICT_LINE = re.compile(
-    r"^(?P<final>VEREDICTO FINAL|FINAL VERDICT|VEREDICTO|VERDICT): "
-    r"(?P<rest>(?P<verdict>VALID|INVALID|INDETERMINATE)\b.*)$"
-)
-_BLOCK_HEADER = re.compile(r"^=== .+ \d+ \S+ \d+ ===$", re.MULTILINE)
-_STEP_LINE = re.compile(r"^\[(\d)\] .*?\.{3,} (.*)$")
-_STEP_FIELDS = {
-    "1": "format",
-    "2": "digest",
-    "3": "signer",
-    "4": "math",
-    "5": "chain",
-    "6": "timestamp",
-    "7": "validity",
-    "8": "ocsp",
-    "9": "signing_time",
-}
-_VERDICT_BY_EXIT_CODE = {0: "VALID", 1: "INVALID", 2: "INDETERMINATE"}
-
-
-def _parse_verification_output(raw_output: str, exit_code: int) -> Dict[str, Any]:
-    """Extrae estructura clara del resultado textual de verify.
-
-    El veredicto global es siempre el del código de salida; el texto solo aporta el
-    detalle. Así un texto inesperado nunca puede mostrar como VALID una firma que no lo es.
-    """
-    verdict = _VERDICT_BY_EXIT_CODE.get(exit_code, "INVALID")
-    verdict_message = ""
-    for line in raw_output.splitlines():
-        match = _VERDICT_LINE.match(line.strip())
-        if match is None:
-            continue
-        verdict_message = match.group("rest")
-        if "FINAL" in match.group("final"):
-            break
-
-    # Dividir por firmantes si hay bloques
-    parts = _BLOCK_HEADER.split(raw_output)
-    if len(parts) > 1:
-        signer_blocks = [part.strip() for part in parts[1:] if part.strip()]
-    else:
-        signer_blocks = [raw_output]
-    # Un bloque sin línea de veredicto nunca se da por bueno.
-    default_status = verdict if len(signer_blocks) == 1 else "INDETERMINATE"
-
-    signers_info = []
-    for idx, block in enumerate(signer_blocks):
-        info: Dict[str, Any] = {
-            "index": idx + 1,
-            "format": "",
-            "digest": "",
-            "signer": "",
-            "math": "",
-            "chain": "",
-            "timestamp": "",
-            "validity": "",
-            "ocsp": "",
-            "signing_time": "",
-            "status": default_status,
-        }
-        for line in block.splitlines():
-            line_s = line.strip()
-            step = _STEP_LINE.match(line_s)
-            if step is not None:
-                info[_STEP_FIELDS.get(step.group(1), "other")] = step.group(2).strip(" .")
-                continue
-            match = _VERDICT_LINE.match(line_s)
-            if match is not None and "FINAL" not in match.group("final"):
-                info["status"] = match.group("verdict")
-                info["status_detail"] = match.group("rest")
-        info.pop("other", None)
-        signers_info.append(info)
-
+def _web_result(code: int, report: Dict[str, Any], raw_output: str) -> Dict[str, Any]:
+    """Shape a ``verify_with_report`` report for the page; the verdict is the exit code's."""
+    signers = []
+    for signer in report["signers"]:
+        entry = {key: ("" if value is None else value) for key, value in signer.items()}
+        entry["status"] = signer["status"] or report["verdict"]
+        entry["status_detail"] = signer["detail"] or ""
+        entry.pop("detail", None)
+        signers.append(entry)
     return {
-        "verdict": verdict,
-        "verdict_message": verdict_message or verdict,
-        "exit_code": exit_code,
-        "signers": signers_info,
+        "verdict": report["verdict"],
+        "verdict_message": report["message"] or report["verdict"],
+        "exit_code": code,
+        "signers": signers,
         "raw_output": raw_output.strip(),
     }
 
@@ -199,7 +132,7 @@ def verify_service(
         exit_code = 1
         with contextlib.redirect_stdout(stdout_buf), contextlib.redirect_stderr(stderr_buf):
             # ``run_verify`` ya convierte cualquier fallo inesperado en INVALID.
-            exit_code = run_verify(
+            exit_code, report = verify_with_report(
                 str(proof_path),
                 content=str(content_path) if content_path else None,
                 trust=trust_paths if trust_paths else None,
@@ -210,7 +143,7 @@ def verify_service(
         if stderr_buf.getvalue():
             combined_output += "\n" + stderr_buf.getvalue()
 
-        return _parse_verification_output(combined_output, exit_code)
+        return _web_result(exit_code, report, combined_output)
 
 
 def sign_service(

@@ -716,4 +716,6 @@ CATALOGUE = {
         'the signer certificate belongs to a CA, not to an end user',
     'el certificado del firmante no permite firmar (KeyUsage: {usage})':
         'the signer certificate does not allow signing (KeyUsage: {usage})',
+    'Imprime el resultado como JSON (el código de salida no cambia).':
+        'Print the result as JSON (the exit code does not change).',
 }

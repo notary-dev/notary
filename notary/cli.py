@@ -219,6 +219,11 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help=t("Instante de evaluación, en formato ISO 8601 y zona horaria UTC."),
     )
+    parser_verify.add_argument(
+        "--json",
+        action="store_true",
+        help=t("Imprime el resultado como JSON (el código de salida no cambia)."),
+    )
 
     # Command: web
     parser_web = add_command(
@@ -302,8 +307,8 @@ def _main(argv: List[str]) -> int:
             base_proof=parsed_args.proof,
         )
     elif parsed_args.command == "verify":
-        from notary.verify import run_verify
-        return run_verify(
+        from notary.verify import run_verify, verify_json
+        return (verify_json if parsed_args.json else run_verify)(
             parsed_args.proof,
             content=parsed_args.content,
             trust=parsed_args.trust,

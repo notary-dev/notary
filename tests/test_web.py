@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 
 from notary.web.app import create_app
-from notary.web.services import _parse_verification_output, ensure_test_certs
+from notary.web.services import _web_result, ensure_test_certs
 
 
 class WebInterfaceTests(unittest.TestCase):
@@ -289,68 +289,33 @@ class WebSecurityTests(unittest.TestCase):
             self.assertFalse(res.get_json()["success"], value)
 
 
-class VerificationOutputParsingTests(unittest.TestCase):
-    """``_parse_verification_output`` turns the text printed by ``verify`` into JSON."""
+class WebResultShapeTests(unittest.TestCase):
+    """``_web_result`` turns a verify report into what the page shows."""
 
-    _SPANISH = (
-        "[1] Formato ....................... CAdES detached, 1 firmante(s)\n"
-        "[2] Resumen del documento ......... 0a1b2c3d...4e5f6a7b coincide con messageDigest (OK)\n"
-        "[3] Firmante ...................... Common Name: Notary Test Signer\n"
-        "      signingCertificateV2 ........ Coincide con el certificado (OK)\n"
-        "[4] Firma matemática .............. RSA PKCS#1 v1.5 / SHA256 (OK)\n"
-        "VEREDICTO: {verdict} — detalle\n"
-    )
-    _ENGLISH = (
-        "[1] Format ........................ CAdES detached, 1 signer(s)\n"
-        "[2] Document digest ............... 0a1b2c3d...4e5f6a7b matches messageDigest (OK)\n"
-        "[3] Signer ........................ Common Name: Notary Test Signer\n"
-        "      signingCertificateV2 ........ Matches the certificate (OK)\n"
-        "[4] Mathematical signature ........ RSA PKCS#1 v1.5 / SHA256 (OK)\n"
-        "VERDICT: {verdict} — detail\n"
-    )
+    def _report(self, verdict, status="VALID"):
+        return {
+            "verdict": verdict,
+            "exit_code": 0,
+            "message": f"{status} — detail",
+            "signers": [{"index": 1, "status": status, "detail": "detail", "format": "CAdES", "timestamp": None}],
+        }
 
-    def test_each_verdict_is_read_in_both_languages(self):
-        for template in (self._SPANISH, self._ENGLISH):
-            for code, verdict in ((0, "VALID"), (1, "INVALID"), (2, "INDETERMINATE")):
-                parsed = _parse_verification_output(template.format(verdict=verdict), code)
-                self.assertEqual(parsed["verdict"], verdict)
-                self.assertEqual(parsed["signers"][0]["status"], verdict)
-                self.assertTrue(parsed["verdict_message"].startswith(verdict))
+    def test_the_verdict_is_the_one_of_the_report(self):
+        for code, verdict in ((0, "VALID"), (1, "INVALID"), (2, "INDETERMINATE")):
+            result = _web_result(code, self._report(verdict, verdict), "raw")
+            self.assertEqual(result["verdict"], verdict)
+            self.assertEqual(result["exit_code"], code)
+            self.assertEqual(result["signers"][0]["status"], verdict)
+            self.assertEqual(result["signers"][0]["status_detail"], "detail")
 
-    def test_steps_are_read_in_both_languages(self):
-        for template in (self._SPANISH, self._ENGLISH):
-            signer = _parse_verification_output(template.format(verdict="VALID"), 0)["signers"][0]
-            self.assertIn("CAdES detached", signer["format"])
-            self.assertIn("0a1b2c3d...4e5f6a7b", signer["digest"])
-            self.assertEqual(signer["signer"], "Common Name: Notary Test Signer")
-            self.assertIn("RSA PKCS#1 v1.5", signer["math"])
+    def test_missing_values_become_empty_strings(self):
+        signer = _web_result(0, self._report("VALID"), "raw")["signers"][0]
+        self.assertEqual(signer["timestamp"], "")
 
-    def test_exit_code_decides_the_verdict(self):
-        """The text can never upgrade a failed verification to VALID."""
-        parsed = _parse_verification_output("VEREDICTO: VALID — texto manipulado\n", 1)
-        self.assertEqual(parsed["verdict"], "INVALID")
-
-    def test_several_signers_are_split_and_the_final_verdict_is_reported(self):
-        for header, final in (
-            ("=== Firmante {i} de 2 ===", "VEREDICTO FINAL"),
-            ("=== Signer {i} of 2 ===", "FINAL VERDICT"),
-            ("=== Firma PDF {i} de 2 ===", "VEREDICTO FINAL"),
-            ("=== PDF signature {i} of 2 ===", "FINAL VERDICT"),
-        ):
-            text = (
-                header.format(i=1) + "\n" + self._ENGLISH.format(verdict="VALID")
-                + header.format(i=2) + "\n" + self._ENGLISH.format(verdict="INVALID")
-                + final + ": INVALID (2 signers; 1: VALID, 2: INVALID)\n"
-            )
-            parsed = _parse_verification_output(text, 1)
-            self.assertEqual(parsed["verdict"], "INVALID")
-            self.assertEqual([s["status"] for s in parsed["signers"]], ["VALID", "INVALID"])
-            self.assertIn("2 signers", parsed["verdict_message"])
-
-    def test_output_without_a_verdict_line_is_not_reported_as_valid(self):
-        parsed = _parse_verification_output("Traceback ...\n", 1)
-        self.assertEqual(parsed["verdict"], "INVALID")
-        self.assertEqual(parsed["signers"][0]["status"], "INVALID")
+    def test_a_signer_without_status_is_never_reported_as_valid(self):
+        report = self._report("INVALID")
+        report["signers"][0]["status"] = None
+        self.assertEqual(_web_result(1, report, "")["signers"][0]["status"], "INVALID")
 
 
 if __name__ == "__main__":

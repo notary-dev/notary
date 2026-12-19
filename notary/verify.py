@@ -1,5 +1,8 @@
 """Comando ``verify``: verifica un archivo de firma CAdES (.csig)."""
 
+import json
+import re
+from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from hashlib import sha1, sha256, sha384, sha512
@@ -828,6 +831,93 @@ def _check_embedded_ocsp(
     return None
 
 
+_REPORT: ContextVar[Optional[dict]] = ContextVar("notary_verify_report", default=None)
+_ECHO: ContextVar[bool] = ContextVar("notary_verify_echo", default=True)
+_AUTO = object()
+_STEP_FIELDS = {
+    "1": "format",
+    "2": "digest",
+    "3": "signer",
+    "4": "math",
+    "5": "chain",
+    "6": "timestamp",
+    "7": "validity",
+    "8": "ocsp",
+    "9": "signing_time",
+}
+_STEP_LINE = re.compile(r"^\[(\d)\] .*?\.{3,} (.*)$")
+_VERDICT_NAMES = {0: "VALID", 1: "INVALID", 2: "INDETERMINATE"}
+
+
+def _say(text: str, value=_AUTO) -> None:
+    """Prints a line of the report and, for the numbered steps, records it for the JSON report.
+
+    The step number (``[4] ...``) is in every language's text, so it identifies the field.
+    ``value`` replaces the text after the dotted leader (``None`` = the check did not apply).
+    """
+    report = _REPORT.get()
+    step = _STEP_LINE.match(text)
+    if report is not None and step is not None and report["signers"]:
+        recorded = step.group(2) if value is _AUTO else value
+        report["signers"][-1][_STEP_FIELDS.get(step.group(1), "other")] = recorded
+    if _ECHO.get():
+        print(text)
+
+
+def _begin_signer() -> None:
+    report = _REPORT.get()
+    if report is not None:
+        report["signers"].append(
+            {
+                "index": len(report["signers"]) + 1,
+                "status": None,
+                "detail": None,
+                **{field: None for field in _STEP_FIELDS.values()},
+            }
+        )
+
+
+def verify_with_report(
+    proof: str,
+    content: Optional[str] = None,
+    trust: Optional[List[str]] = None,
+    at: Optional[str] = None,
+    echo: bool = True,
+) -> Tuple[int, dict]:
+    """Verifies ``proof`` and returns ``(exit_code, report)``.
+
+    ``report`` is JSON-serialisable: ``verdict`` (VALID/INVALID/INDETERMINATE, always the one of
+    the exit code), ``exit_code``, ``message`` and one entry per signature under ``signers``.
+    With ``echo`` the step-by-step text is printed as well.
+    """
+    report: dict = {"verdict": None, "exit_code": None, "message": None, "signers": []}
+    report_token = _REPORT.set(report)
+    echo_token = _ECHO.set(echo)
+    try:
+        code = run_verify(proof, content=content, trust=trust, at=at)
+    finally:
+        _REPORT.reset(report_token)
+        _ECHO.reset(echo_token)
+    report["exit_code"] = code
+    report["verdict"] = _VERDICT_NAMES.get(code, "INVALID")
+    if report["message"] is None and report["signers"]:
+        last = report["signers"][-1]
+        report["message"] = f"{last['status']} — {last['detail']}"
+    return code, report
+
+
+def verify_json(
+    proof: str,
+    content: Optional[str] = None,
+    trust: Optional[List[str]] = None,
+    at: Optional[str] = None,
+) -> int:
+    """Verifies ``proof`` and prints only the JSON report; the exit code is the usual one."""
+    code, report = verify_with_report(proof, content=content, trust=trust, at=at, echo=False)
+    print(json.dumps(report, ensure_ascii=False, indent=2))
+    return code
+
+
 def run_verify(
     proof: str,
     content: Optional[str] = None,
@@ -879,7 +969,7 @@ def _run_verify(
     # global es el peor de todos (INVALID > INDETERMINATE > VALID).
     codes = []
     for index in range(signer_count):
-        print(t("=== Firmante {index} de {count} ===", index=index + 1, count=signer_count))
+        _say(t("=== Firmante {index} de {count} ===", index=index + 1, count=signer_count))
         codes.append(
             _verify_signer(proof_bytes, index, signer_count, content, trust, explicit_time)
         )
@@ -888,7 +978,14 @@ def _run_verify(
 
 def _print_verdict(verdict: str, detail) -> None:
     """Imprime la línea de veredicto: ``VERDICT: <estado> — <detalle>`` (``VEREDICTO`` en español)."""
-    print(f"{t('VEREDICTO')}: {verdict} — {detail}")
+    report = _REPORT.get()
+    if report is not None:
+        if not report["signers"] or report["signers"][-1]["status"] is not None:
+            _begin_signer()  # a failure before any signer was reached (unreadable file, bad PDF)
+        report["signers"][-1]["status"] = verdict
+        report["signers"][-1]["detail"] = str(detail)
+    if _ECHO.get():
+        print(f"{t('VEREDICTO')}: {verdict} — {detail}")
 
 
 def _print_final_verdict(codes: List[int], noun: str) -> int:
@@ -896,7 +993,11 @@ def _print_final_verdict(codes: List[int], noun: str) -> int:
     names = {0: "VALID", 1: "INVALID", 2: "INDETERMINATE"}
     worst = 1 if 1 in codes else (2 if 2 in codes else 0)
     summary = ", ".join(f"{i + 1}: {names[c]}" for i, c in enumerate(codes))
-    print(f"{t('VEREDICTO FINAL')}: {names[worst]} ({len(codes)} {noun}; {summary})")
+    report = _REPORT.get()
+    if report is not None:
+        report["message"] = f"{names[worst]} ({len(codes)} {noun}; {summary})"
+    if _ECHO.get():
+        print(f"{t('VEREDICTO FINAL')}: {names[worst]} ({len(codes)} {noun}; {summary})")
     return worst
 
 
@@ -915,7 +1016,7 @@ def _verify_pdf(
     codes: List[int] = []
     for index, signature in enumerate(signatures):
         if len(signatures) > 1:
-            print(t("=== Firma PDF {index} de {count} ===", index=index + 1, count=len(signatures)))
+            _say(t("=== Firma PDF {index} de {count} ===", index=index + 1, count=len(signatures)))
         legacy = signature.sub_filter == "adbe.pkcs7.detached"
         label = t(
             "PAdES ({sub_filter}), firma CMS detached en PDF",
@@ -953,6 +1054,7 @@ def _verify_signer(
     require_signing_cert: bool = True,
 ) -> int:
     """Verifica un ``SignerInfo`` e imprime el desglose paso a paso y su veredicto."""
+    _begin_signer()
     try:
         core_result = verify_cms_core(
             proof_bytes,
@@ -972,16 +1074,16 @@ def _verify_signer(
 
     if format_label is None:
         format_label = t("CAdES {mode}, {count} firmante(s)", mode=mode_str, count=signer_count)
-    print(t("[1] Formato ....................... {format}", format=format_label))
-    print(
+    _say(t("[1] Formato ....................... {format}", format=format_label))
+    _say(
         t(
             "[2] Resumen del documento ......... {digest} coincide con messageDigest (OK)",
             digest=short_digest,
         )
     )
-    print(t("[3] Firmante ...................... {subject}", subject=subject_str))
-    print(t("      signingCertificateV2 ........ Coincide con el certificado (OK)"))
-    print(t("[4] Firma matemática .............. {algorithm} (OK)", algorithm=core_result.signature_label))
+    _say(t("[3] Firmante ...................... {subject}", subject=subject_str))
+    _say(t("      signingCertificateV2 ........ Coincide con el certificado (OK)"))
+    _say(t("[4] Firma matemática .............. {algorithm} (OK)", algorithm=core_result.signature_label))
 
     try:
         trust_certs = load_trust_certificates(trust)
@@ -992,7 +1094,7 @@ def _verify_signer(
             trust_certs,
             role_label="firmante",
         )
-        print(t("[5] Cadena de certificación ....... {chain} (OK)", chain=_format_chain(signer_chain)))
+        _say(t("[5] Cadena de certificación ....... {chain} (OK)", chain=_format_chain(signer_chain)))
 
         ts_result = verify_timestamp_token(
             core_result.signer_info,
@@ -1002,14 +1104,14 @@ def _verify_signer(
         if ts_result is not None:
             tsa_name = _cert_short_name(ts_result.tsa_cert)
             gen_str = ts_result.gen_time.strftime("%Y-%m-%d %H:%M:%S UTC")
-            print(t("[6] Sello de tiempo (TSA) ......... {name}, {time}", name=tsa_name, time=gen_str))
-            print(
+            _say(t("[6] Sello de tiempo (TSA) ......... {name}, {time}", name=tsa_name, time=gen_str))
+            _say(
                 t(
                     "      Imprint {algorithm}(firma) ...... Coincide (OK)",
                     algorithm=ts_result.imprint_algorithm.upper(),
                 )
             )
-            print(
+            _say(
                 t(
                     "      Cadena de la TSA ............ {chain} (OK)",
                     chain=_format_chain(ts_result.tsa_chain),
@@ -1017,14 +1119,15 @@ def _verify_signer(
             )
             tsa_ocsp = check_tsa_revocation(ts_result)
             if tsa_ocsp is None:
-                print(t("      Revocación de la TSA ........ No aplica (sin URL OCSP en AIA)"))
+                _say(t("      Revocación de la TSA ........ No aplica (sin URL OCSP en AIA)"))
             else:
                 status_str, ocsp_url = tsa_ocsp
                 where = f" ({ocsp_url})" if ocsp_url else ""
-                print(t("      Revocación de la TSA ........ {status}", status=f"{status_str}{where}"))
+                _say(t("      Revocación de la TSA ........ {status}", status=f"{status_str}{where}"))
         else:
-            print(
-                t("[6] Sello de tiempo (TSA) ......... NO INCLUIDO (CAdES-BES: solo hora declarada)")
+            _say(
+                t("[6] Sello de tiempo (TSA) ......... NO INCLUIDO (CAdES-BES: solo hora declarada)"),
+                value=None,
             )
 
         if explicit_time is not None:
@@ -1038,7 +1141,7 @@ def _verify_signer(
             eval_source = t("hora actual UTC ({time})", time=eval_time.strftime("%Y-%m-%d %H:%M:%S UTC"))
 
         verify_chain_validity_at(signer_chain, eval_time, role_label="firmante")
-        print(t("[7] Validez temporal .............. Certificado vigente en {source} (OK)", source=eval_source))
+        _say(t("[7] Validez temporal .............. Certificado vigente en {source} (OK)", source=eval_source))
 
         issuer_cert = signer_chain[1] if len(signer_chain) >= 2 else signer_chain[0]
         embedded_status = None
@@ -1061,7 +1164,7 @@ def _verify_signer(
                 raise VerificationIndeterminate(str(error)) from error
 
         if embedded_status is not None:
-            print(
+            _say(
                 t(
                     "[8] Estado de revocación (OCSP) ... {status} "
                     "(incrustada en la firma, LTV; verificada sin red) (OK)",
@@ -1070,21 +1173,21 @@ def _verify_signer(
             )
         elif ocsp_res is not None:
             status_str, ocsp_url = ocsp_res
-            print(t("[8] Estado de revocación (OCSP) ... {status} ({url}) (OK)", status=status_str, url=ocsp_url))
+            _say(t("[8] Estado de revocación (OCSP) ... {status} ({url}) (OK)", status=status_str, url=ocsp_url))
         else:
-            print(t("[8] Estado de revocación (OCSP) ... No aplica (sin URL OCSP en AIA)"))
+            _say(t("[8] Estado de revocación (OCSP) ... No aplica (sin URL OCSP en AIA)"))
 
     except VerificationInvalid as error:
         _print_verdict("INVALID", error)
         return 1
     except VerificationIndeterminate as error:
         if core_result.signing_time is not None:
-            print(t("[9] signingTime (declarada) ....... {time}", time=core_result.signing_time.isoformat()))
+            _say(t("[9] signingTime (declarada) ....... {time}", time=core_result.signing_time.isoformat()))
         _print_verdict("INDETERMINATE", error)
         return 2
 
     if core_result.signing_time is not None:
-        print(t("[9] signingTime (declarada) ....... {time}", time=core_result.signing_time.isoformat()))
+        _say(t("[9] signingTime (declarada) ....... {time}", time=core_result.signing_time.isoformat()))
 
     signer_cn = _cert_short_name(core_result.signer_cert)
     if ts_result is not None:
